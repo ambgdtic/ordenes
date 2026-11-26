@@ -102,7 +102,7 @@ const ROLES = {
   },
   COMPRAS: {
     nombre: 'Compras',
-    permisos: ['ver', 'oc.editar', 'oc.anular', 'beneficiarios.editar']
+    permisos: ['ver', 'oc.editar', 'beneficiarios.editar']
   },
   CONSULTA: { nombre: 'Consulta', permisos: ['ver'] }
 };
@@ -3370,7 +3370,7 @@ function ocGuardar(datos, usuario) {
       if (ben) orden.beneficiario_id = ben.id;
       if (actual) {
         const r = db.actualizar('OrdenesCompra', actual.id, orden, usuario.email);
-        auditar(usuario, 'ORDEN_COMPRA', 'EDITAR', actual.id, Object.assign({ numero: actual.numero, tipo: actual.tipo }, diferencias(r.antes, r.despues)));
+        auditar(usuario, 'ORDEN_COMPRA', 'EDITAR', actual.id, Object.assign({ numero: actual.numero, tipo: actual.tipo, version_anterior: r.antes }, diferencias(r.antes, r.despues)));
         return db.porId('OrdenesCompra', actual.id);
       }
       orden.estado = ESTADO_ACTIVA;

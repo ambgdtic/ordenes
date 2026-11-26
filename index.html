@@ -2495,7 +2495,7 @@ App.registrar({ id: 'tasas', titulo: 'Tasa BCV', icono: 'trending-up', permiso: 
 'use strict';
 
 const Admin = (() => {
-  const ROLES = { ADMIN: 'Administrador', TESORERIA: 'Tesorería', COMPRAS: 'Compras', CONSULTA: 'Consulta' };
+  const ROLES = { SUPERADMIN: 'Super Admin', ADMINISTRACION: 'Administración', TESORERIA: 'Tesorería', COMPRAS: 'Compras', CONSULTA: 'Consulta' };
   const PESTANAS = [['sistema', 'Sistema'], ['entorno', 'Entorno de pruebas'], ['config', 'Configuración'], ['usuarios', 'Usuarios'], ['auditoria', 'Auditoría'], ['migracion', 'Migración']];
 
   async function render(cont, p) {

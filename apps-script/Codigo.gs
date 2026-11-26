@@ -2,7 +2,7 @@
 /**
  * Módulo: Configuración general y catálogos base
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes (Pago, Compra y Servicio)
- * Versión: 1.0.13-beta
+ * Versión: 1.0.14-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -13,6 +13,7 @@
  */
 function autorizarPermisos() {
   if (typeof ScriptApp.requireAllScopes === 'function') ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  try { CacheService.getScriptCache().remove('aviso_permisos_v1'); PropertiesService.getScriptProperties().deleteProperty('ALERTA_PERMISOS'); } catch (e) {}
   UrlFetchApp.fetch('https://www.googleapis.com/oauth2/v3/certs', { muteHttpExceptions: true });
   const destino = String(Session.getEffectiveUser().getEmail() || '');
   MailApp.sendEmail(destino, '[ERP Guanipa] Permisos completos', 'El sistema tiene todos sus permisos. Las solicitudes de acceso llegarán a este correo. © Soluciones AFFINITY');
@@ -27,7 +28,7 @@ function autorizarCorreo() {
 
 const APP = {
   nombre: 'ERP Guanipa · Órdenes',
-  version: '1.0.13-beta',
+  version: '1.0.14-beta',
   zona: 'America/Caracas',
   nombreLibro: 'ERP Guanipa - Base de Datos',
   nombreCarpetaRaiz: 'ERP Guanipa - Documentos'
@@ -86,12 +87,18 @@ const BANCOS = {
   '0191': 'BANCO NACIONAL DE CREDITO (BNC)'
 };
 
+const PERMISOS_OPERATIVOS = ['ver', 'pagos.editar', 'pagos.importar', 'op.generar', 'op.anular', 'oc.editar', 'oc.anular',
+  'beneficiarios.editar', 'tasas.editar'];
+
 const ROLES = {
-  ADMIN: { nombre: 'Administrador', permisos: ['*'] },
+  SUPERADMIN: { nombre: 'Super Admin', permisos: ['*'] },
+  ADMINISTRACION: {
+    nombre: 'Administración',
+    permisos: PERMISOS_OPERATIVOS
+  },
   TESORERIA: {
     nombre: 'Tesorería',
-    permisos: ['ver', 'pagos.editar', 'pagos.importar', 'op.generar', 'op.anular', 'oc.editar', 'oc.anular',
-      'beneficiarios.editar', 'tasas.editar']
+    permisos: PERMISOS_OPERATIVOS
   },
   COMPRAS: {
     nombre: 'Compras',
@@ -1017,7 +1024,7 @@ const config = (() => {
  * Módulo: Autenticación (Google Identity Services) y permisos por rol.
  * El navegador envía el ID token de Google; aquí se verifica contra Google y contra la tabla Usuarios.
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.0.8-beta
+ * Versión: 1.0.14-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -1073,11 +1080,21 @@ function autenticar(token) {
   if (!usuario.activo) {
     throw new ErrorApp(`La cuenta ${email} está desactivada. Comuníquese con la Dirección de Tecnologías de la Información.`, 'NO_AUTORIZADO', { email });
   }
+  // Migración transparente: cuentas guardadas con el código anterior ADMIN pasan a SUPERADMIN.
+  if (usuario.rol === 'ADMIN') {
+    usuario.rol = 'SUPERADMIN';
+    try { db.actualizar('Usuarios', usuario.id, { rol: 'SUPERADMIN' }, 'sistema'); } catch (e) {}
+  }
   return usuario;
 }
 
+function normalizarRol(rol) {
+  return rol === 'ADMIN' ? 'SUPERADMIN' : String(rol || '');
+}
+
 function permisosDeRol(rol) {
-  return ROLES[rol] ? ROLES[rol].permisos : [];
+  const r = normalizarRol(rol);
+  return ROLES[r] ? ROLES[r].permisos : [];
 }
 
 function tienePermiso(usuario, permiso) {
@@ -1132,7 +1149,7 @@ function recortarDetalle(detalle) {
 /**
  * Módulo: API (punto de entrada web). Recibe {accion, datos, token} por POST y responde JSON.
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.0.9-beta
+ * Versión: 1.0.14-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -1310,10 +1327,44 @@ function esErrorDePermisos(error) {
   return /No cuentas con el permiso|You do not have permission|Permisos necesarios|Required permissions|Authorization is required|Se necesita autorizaci/i.test(String(error && error.message));
 }
 
+/** Avisa por correo solo al Director de TI (máximo una vez cada 6 h) cuando falta un permiso de Google en el script. */
+function notificarFaltaPermiso(accion, error) {
+  const detalle = String((error && error.message) || error || '');
+  try {
+    PropertiesService.getScriptProperties().setProperty('ALERTA_PERMISOS', JSON.stringify({ cuando: ahoraISO(), accion: accion || '', detalle: textoSeguro(detalle, 300) }));
+  } catch (e) {}
+  try {
+    const cache = CacheService.getScriptCache();
+    if (cache.get('aviso_permisos_v1')) return;
+    const destino = typeof correoAdministrador === 'function' ? correoAdministrador() : String(Session.getEffectiveUser().getEmail() || '');
+    if (!destino) return;
+    cache.put('aviso_permisos_v1', ahoraISO(), 21600);
+    MailApp.sendEmail({
+      to: destino,
+      subject: '[ERP Guanipa] Alerta de TI: falta autorizar un permiso de Google',
+      name: 'ERP Alcaldía de Guanipa',
+      htmlBody: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937">
+        <p>Un usuario intentó ejecutar <strong>${escaparHtml(accion || 'una acción')}</strong> y Google detuvo la operación porque falta autorizar un permiso en la cuenta dueña del sistema.</p>
+        <p><strong>Detalle técnico:</strong> ${escaparHtml(detalle)}</p>
+        <p><strong>Cómo resolverlo (1 minuto):</strong></p>
+        <ol>
+          <li>Abra el editor de Google Apps Script del proyecto <em>ERP Guanipa - Órdenes</em>.</li>
+          <li>Elija la función <code>autorizarPermisos</code> arriba y pulse <strong>Ejecutar</strong>.</li>
+          <li>En la ventana de Google marque <strong>Seleccionar todo</strong> y confirme.</li>
+        </ol>
+        <p style="color:#6b7280;font-size:12px">Este aviso se envía solo al Director de TI (máximo uno cada 6 horas).<br>ERP Alcaldía de Guanipa · © Soluciones AFFINITY</p></div>`,
+      body: `Alerta de TI: falta un permiso de Google al ejecutar "${accion}". Abra el editor de Apps Script, ejecute autorizarPermisos y marque "Seleccionar todo". Detalle: ${detalle}`
+    });
+  } catch (e) {
+    console.error('No se pudo enviar el correo de alerta de permisos: ' + e.message);
+  }
+}
+
 function respuestaError(error, accion) {
   const esApp = error && error.name === 'ErrorApp';
   console.error(`[API] ${accion}: ${error && error.message}`, error && error.stack);
   if (!esApp && esErrorDePermisos(error)) {
+    notificarFaltaPermiso(accion, error);
     return {
       ok: false,
       codigo: 'PERMISOS_SISTEMA',
@@ -3934,7 +3985,7 @@ function panelResumen(datos) {
 /**
  * Módulo: Administración (configuración, usuarios y roles, auditoría, estado del sistema).
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.0.2-beta
+ * Versión: 1.0.14-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -4043,24 +4094,28 @@ function adminGuardarConfig(datos, usuario) {
 
 function adminUsuarios() {
   return db.leer('Usuarios').map(db.limpiar).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'))
-    .map((u) => Object.assign(u, { rol_nombre: ROLES[u.rol] ? ROLES[u.rol].nombre : u.rol }));
+    .map((u) => {
+      const rol = normalizarRol(u.rol);
+      return Object.assign(u, { rol, rol_nombre: ROLES[rol] ? ROLES[rol].nombre : rol });
+    });
 }
 
 function adminGuardarUsuario(datos, usuario) {
   const email = String(datos.email || '').toLowerCase().trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new ErrorApp('Correo electrónico inválido.', 'VALIDACION');
-  if (!ROLES[datos.rol]) throw new ErrorApp('Rol inválido.', 'VALIDACION');
+  const rol = normalizarRol(datos.rol);
+  if (!ROLES[rol]) throw new ErrorApp('Rol inválido.', 'VALIDACION');
   const nombre = textoSeguro(datos.nombre, 100);
   if (nombre.length < 3) throw new ErrorApp('Indique el nombre del usuario.', 'VALIDACION');
-  const registro = { email, nombre, rol: datos.rol, direccion: mayusculas(datos.direccion).substring(0, 120), activo: datos.activo !== false };
+  const registro = { email, nombre, rol, direccion: mayusculas(datos.direccion).substring(0, 120), activo: datos.activo !== false };
   return db.conBloqueo(() => {
     const duplicado = db.primero('Usuarios', (u) => String(u.email).toLowerCase() === email && u.id !== datos.id);
     if (duplicado) throw new ErrorApp('Ya existe un usuario con ese correo.', 'DUPLICADO');
     if (datos.id) {
       const actual = db.porId('Usuarios', datos.id);
       if (!actual) throw new ErrorApp('Usuario no encontrado.', 'NO_ENCONTRADO');
-      if (actual.email === usuario.email && (registro.rol !== 'ADMIN' || !registro.activo)) {
-        throw new ErrorApp('No puede quitarse a sí mismo el rol de administrador ni desactivarse.', 'VALIDACION');
+      if (actual.email === usuario.email && (registro.rol !== 'SUPERADMIN' || !registro.activo)) {
+        throw new ErrorApp('No puede quitarse a sí mismo el rol de Super Admin ni desactivarse.', 'VALIDACION');
       }
       const r = db.actualizar('Usuarios', datos.id, registro, usuario.email);
       auditar(usuario, 'ADMIN', 'EDITAR_USUARIO', datos.id, diferencias(r.antes, r.despues));
@@ -4302,7 +4357,7 @@ function adminMigrar(datos, usuario) {
  * Módulo: Instalación, disparadores y respaldos.
  * Ejecute instalar() una sola vez desde el editor de Apps Script.
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.0.2-beta
+ * Versión: 1.0.14-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -4329,7 +4384,7 @@ function instalar() {
 
   const email = Session.getEffectiveUser().getEmail();
   if (email && !usuarioPorEmail(email)) {
-    db.insertar('Usuarios', { email: email.toLowerCase(), nombre: 'Director de TI', rol: 'ADMIN', direccion: 'TECNOLOGÍAS DE LA INFORMACIÓN', activo: true }, 'instalador');
+    db.insertar('Usuarios', { email: email.toLowerCase(), nombre: 'Director de TI', rol: 'SUPERADMIN', direccion: 'TECNOLOGÍAS DE LA INFORMACIÓN', activo: true }, 'instalador');
   }
   configurarDisparadores();
   let historico = 'Histórico BCV: ';
@@ -4396,9 +4451,9 @@ function agregarAdministrador(email, nombre) {
   if (!correo) throw new Error('Indique el correo.');
   const existente = usuarioPorEmail(correo);
   if (existente) {
-    db.actualizar('Usuarios', existente.id, { rol: 'ADMIN', activo: true }, 'editor');
+    db.actualizar('Usuarios', existente.id, { rol: 'SUPERADMIN', activo: true }, 'editor');
   } else {
-    db.insertar('Usuarios', { email: correo, nombre: nombre || correo, rol: 'ADMIN', direccion: '', activo: true }, 'editor');
+    db.insertar('Usuarios', { email: correo, nombre: nombre || correo, rol: 'SUPERADMIN', direccion: '', activo: true }, 'editor');
   }
   return `Administrador: ${correo}`;
 }

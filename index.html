@@ -2699,11 +2699,12 @@ const Admin = (() => {
         <td class="text-xs">${fmt.fechaHora(u.ultimo_acceso) || '—'}</td><td>${u.activo ? '<span class="pill pill-ok">Activo</span>' : '<span class="pill pill-neutro">Inactivo</span>'}</td>
         <td><button class="btn btn-ico" data-id="${u.id}" aria-label="Editar ${esc(u.nombre)}">${ico('pencil')}</button></td></tr>`).join('')}
       </tbody></table></div>
-      <div class="tarjeta p-4 mt-3 text-sm"><h2 class="font-semibold mb-1">Qué puede hacer cada rol</h2><ul class="list-disc pl-5 space-y-1">
-        <li><strong>Administrador:</strong> todo, incluida configuración, usuarios, reactivar órdenes y corregir fecha/monto de pagos.</li>
-        <li><strong>Tesorería:</strong> importar conciliaciones, completar pagos, generar y anular órdenes de pago, beneficiarios y tasas.</li>
-        <li><strong>Compras:</strong> crear, editar y anular órdenes de compra y servicio; beneficiarios.</li>
-        <li><strong>Consulta:</strong> ver e imprimir.</li></ul></div>`;
+      <div class="tarjeta p-4 mt-3 text-sm"><h2 class="font-semibold mb-1">Qué puede hacer cada rol</p>
+        <ul class="list-disc pl-5 space-y-1">
+          <li><strong>Super Admin:</strong> todo, incluida configuración, usuarios, reactivar órdenes y corregir fecha/monto de pagos.</li>
+          <li><strong>Tesorería y Administración:</strong> importar conciliaciones, completar pagos, generar y anular órdenes de pago, beneficiarios y tasas.</li>
+          <li><strong>Compras:</strong> ver, crear e imprimir órdenes de compra y servicio; editar beneficiarios (sin órdenes de pago, ni conciliaciones, ni anular órdenes, y si edita órdenes, que queden respaldadas las versiones anteriores).</li>
+          <li><strong>Consulta:</strong> ver e imprimir.</li></li></ul></div>`;
     const abrir = (u) => {
       const m = ui.modal({
         titulo: u.id ? 'Editar usuario' : 'Nuevo usuario',

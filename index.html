@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes (Pago, Compra y Servicio)
-  Versión: 1.1.5-beta
+  Versión: 1.1.6-beta
   © 2026 Soluciones AFFINITY. Todos los derechos reservados.
 -->
 <html lang="es">
@@ -196,7 +196,7 @@ window.CONFIG = { API_URL: 'https://script.google.com/macros/s/AKfycbxigx2eZgRXu
 /**
  * Módulo: Núcleo de la interfaz (sesión, API, enrutador, componentes).
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.1.5-beta
+ * Versión: 1.1.6-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 'use strict';
@@ -1151,6 +1151,10 @@ const Sesion = (() => {
 
 /* ---------- Aplicación ---------- */
 const NOVEDADES_ORDENES = new Map([
+  ['1.1.6-beta', [
+    'Al elegir su contraseña, el formulario indica en tiempo real si tiene ocho caracteres como mínimo, una mayúscula y un símbolo, y si ambas entradas coinciden.',
+    'Use el botón del ojo para mostrar u ocultar cada campo. El formulario avisa si detecta Bloq Mayús.'
+  ]],
   ['1.1.5-beta', [
     'El código temporal para activar o restablecer el acceso ahora tiene ocho dígitos.',
     'Ingrese con el código temporal y elija su propia contraseña. El código se usa una sola vez.'
@@ -1359,15 +1363,36 @@ const App = (() => {
   }
 
   function pantallaCambiarClave() {
+    const campoClave = (id, nombre, etiqueta, descripcion, textoOjo) => `<div>
+      <label for="${id}" class="etiqueta">${etiqueta}</label>
+      <div class="flex items-center gap-2">
+        <input id="${id}" name="${nombre}" type="password" class="campo min-w-0" aria-describedby="${descripcion}"
+          autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="256" required>
+        <button type="button" class="btn shrink-0" data-ver-clave="${id}" aria-controls="${id}"
+          aria-label="Mostrar ${textoOjo}" aria-pressed="false" title="Mostrar contraseña">${ico('eye')}</button>
+      </div>
+    </div>`;
+    const requisitos = [
+      { id: 'longitud', etiqueta: 'De 8 a 128 caracteres', cumple: (clave) => {
+        const longitud = Array.from(clave).length;
+        return longitud >= 8 && longitud <= 128;
+      } },
+      { id: 'mayuscula', etiqueta: 'Al menos una mayúscula', cumple: (clave) => /\p{Lu}/u.test(clave) },
+      { id: 'simbolo', etiqueta: 'Al menos un símbolo', cumple: (clave) => /[\p{P}\p{S}]/u.test(clave) },
+      { id: 'coinciden', etiqueta: 'Las contraseñas coinciden', cumple: (clave, confirmada) => Boolean(clave) && clave === confirmada }
+    ];
     $('#app').innerHTML = `<main class="min-h-screen flex items-center justify-center p-4">
       <div class="tarjeta w-full max-w-sm p-7">
         <h1 class="text-lg font-semibold">Elija su contraseña</h1>
-        <p class="suave text-sm mb-4">Para entrar a Órdenes, elija su contraseña definitiva de al menos 15 caracteres.</p>
+        <p class="suave text-sm mb-4">Use esta contraseña para sus próximos ingresos a Órdenes.</p>
         <form id="acceso-cambiar" method="post" class="space-y-3">
-          <div><label for="acceso-nueva" class="etiqueta">Nueva contraseña</label>
-            <input id="acceso-nueva" type="password" class="campo" autocomplete="new-password" required></div>
-          <div><label for="acceso-confirmar" class="etiqueta">Confirme la contraseña</label>
-            <input id="acceso-confirmar" type="password" class="campo" autocomplete="new-password" required></div>
+          ${campoClave('acceso-nueva', 'clave', 'Nueva contraseña', 'acceso-requisitos', 'nueva contraseña')}
+          ${campoClave('acceso-confirmar', 'confirmacion', 'Confirme la contraseña', 'acceso-requisito-coinciden', 'confirmación de contraseña')}
+          <div id="acceso-bloq-mayus" role="status" aria-live="polite"></div>
+          <ul id="acceso-requisitos" aria-label="Requisitos de la contraseña" aria-live="polite" class="space-y-1 text-sm">
+            ${requisitos.map(({ id, etiqueta }) => `<li id="acceso-requisito-${id}" aria-atomic="true" class="flex items-center justify-between gap-2">
+              <span>${etiqueta}</span><span class="pill pill-neutro" data-estado-requisito="false">Pendiente</span></li>`).join('')}
+          </ul>
           <p id="acceso-cambio-estado" class="suave text-sm" role="status" aria-live="polite"></p>
           <button type="submit" class="btn btn-prim w-full justify-center">Guardar contraseña e ingresar</button>
           <button type="button" id="acceso-cancelar" class="btn w-full justify-center">Volver al inicio de sesión</button>
@@ -1379,6 +1404,48 @@ const App = (() => {
     const estadoAcceso = $('#acceso-cambio-estado', formulario);
     const boton = $('button[type=submit]', formulario);
     const cancelar = $('#acceso-cancelar', formulario);
+    const avisoMayus = $('#acceso-bloq-mayus', formulario);
+    const ojos = $$('[data-ver-clave]', formulario);
+    const indicadores = requisitos.map((regla) => ({
+      ...regla, indicador: $(`#acceso-requisito-${regla.id} [data-estado-requisito]`, formulario)
+    }));
+    const claves = () => [entrada.value.normalize('NFC'), confirmacion.value.normalize('NFC')];
+    const actualizarRequisitos = () => {
+      const valores = claves();
+      indicadores.forEach(({ cumple, indicador }) => {
+        const valido = cumple(...valores);
+        if (indicador.dataset.estadoRequisito === String(valido)) return;
+        indicador.dataset.estadoRequisito = String(valido);
+        indicador.className = `pill ${valido ? 'pill-ok' : 'pill-neutro'}`;
+        indicador.innerHTML = valido ? '<span aria-hidden="true">✓</span> Cumple' : 'Pendiente';
+      });
+    };
+    const actualizarMayus = (evento) => {
+      const activo = typeof evento.getModifierState === 'function' && evento.getModifierState('CapsLock');
+      const mensaje = activo ? 'Bloq Mayús está activado.' : '';
+      if (avisoMayus.textContent === mensaje) return;
+      avisoMayus.textContent = mensaje;
+      avisoMayus.className = activo ? 'alerta alerta-aviso' : '';
+    };
+    const mostrarClave = (ojo, campo, visible) => {
+      campo.type = visible ? 'text' : 'password';
+      ojo.setAttribute('aria-pressed', String(visible));
+      const texto = visible ? 'Ocultar' : 'Mostrar';
+      const etiqueta = campo === entrada ? 'nueva contraseña' : 'confirmación de contraseña';
+      ojo.setAttribute('aria-label', `${texto} ${etiqueta}`);
+      ojo.title = `${texto} contraseña`;
+      ojo.innerHTML = visible ? '<i data-lucide="eye-off" data-alt="⊘" aria-hidden="true"></i>' : ico('eye');
+      ui.iconos();
+    };
+    [entrada, confirmacion].forEach((campo, i) => {
+      campo.addEventListener('input', () => {
+        estadoAcceso.textContent = '';
+        actualizarRequisitos();
+      });
+      ojos[i].addEventListener('click', () => mostrarClave(ojos[i], campo, campo.type === 'password'));
+    });
+    ['keydown', 'keyup'].forEach((evento) => formulario.addEventListener(evento, actualizarMayus));
+    ui.iconos();
     cancelar.addEventListener('click', () => {
       if (boton.disabled) return;
       cancelar.disabled = true;
@@ -1388,24 +1455,29 @@ const App = (() => {
     formulario.addEventListener('submit', async (evento) => {
       evento.preventDefault();
       if (boton.disabled) return;
-      const clave = entrada.value.normalize('NFC');
-      if ([...clave].length < 15) {
-        estadoAcceso.textContent = 'La contraseña debe tener al menos 15 caracteres.';
+      const [clave, confirmada] = claves();
+      const incumplido = requisitos.find(({ cumple }) => !cumple(clave, confirmada));
+      if (incumplido && incumplido.id !== 'coinciden') {
+        estadoAcceso.textContent = 'Revise los requisitos de la nueva contraseña.';
         entrada.focus();
         return;
       }
-      if (clave !== confirmacion.value.normalize('NFC')) {
+      if (incumplido) {
         estadoAcceso.textContent = 'Las contraseñas no coinciden.';
         confirmacion.focus();
         return;
       }
       entrada.value = '';
       confirmacion.value = '';
+      [entrada, confirmacion].forEach((campo, i) => {
+        if (campo.type === 'text') mostrarClave(ojos[i], campo, false);
+      });
+      actualizarRequisitos();
       estadoAcceso.textContent = '';
       ui.ocupado(boton, true);
       cancelar.disabled = true;
       try {
-        const resultado = await api('auth.cambiarTemporal', { clave }, { mensaje: 'Guardando su contraseña…' });
+        const resultado = await api('auth.cambiarTemporal', { clave, confirmacion: confirmada }, { mensaje: 'Guardando su contraseña…' });
         Sesion.guardarLocal(resultado.token);
         await entrar();
       } catch (e) {

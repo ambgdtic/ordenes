@@ -989,6 +989,16 @@ const Sesion = (() => {
 })();
 
 /* ---------- Aplicación ---------- */
+const NOVEDADES_ORDENES = new Map([
+  ['1.1.0-beta', [
+    'Puede registrar excepciones con motivo en OP, OC y OS. Las OP descuadradas quedan en borrador.',
+    'Fondo Negro Primero se marca desde 100.000 Bs. sobre el total de la factura y puede ajustarse manualmente.',
+    'Pulse Fecha, Proveedor o N.º de orden en el encabezado para ordenar el listado.',
+    'Seleccione varias órdenes y emítalas para imprimirlas en lote desde cualquiera de los dos paneles.',
+    'La plantilla de OC y OS de 15 filas aprovecha más espacio de la hoja carta.'
+  ]]
+]);
+
 const App = (() => {
   const estado = { usuario: null, catalogos: {}, sistema: {}, tasaHoy: null };
   const modulos = [];
@@ -1043,6 +1053,31 @@ const App = (() => {
     return entrando;
   }
 
+  async function mostrarNovedades(usuario, version) {
+    const novedades = NOVEDADES_ORDENES.get(version);
+    if (!novedades) return;
+    let clave;
+    try {
+      if (usuario.email && window.crypto?.subtle) {
+        const correo = new TextEncoder().encode(usuario.email.trim().toLowerCase());
+        const huella = await window.crypto.subtle.digest('SHA-256', correo);
+        const cuenta = Array.from(new Uint8Array(huella), (byte) => byte.toString(16).padStart(2, '0')).join('');
+        clave = `ordenes:novedades:${version}:${cuenta}`;
+        if (localStorage.getItem(clave) === '1') return;
+      }
+    } catch (e) { /* Sin almacenamiento, se muestra el aviso al entrar. */ }
+    if (estado.usuario !== usuario || estado.sistema.version !== version) return;
+    ui.modal({
+      titulo: esc(`Novedades de Órdenes · v${version}`),
+      cuerpo: `<ul class="list-disc pl-5 space-y-2">${novedades.map((nota) => `<li>${esc(nota)}</li>`).join('')}</ul>`,
+      pie: '<button type="button" class="btn btn-prim" data-cerrar>Entendido</button>',
+      alCerrar() {
+        if (!clave) return;
+        try { localStorage.setItem(clave, '1'); } catch (e) { /* Sin almacenamiento. */ }
+      }
+    });
+  }
+
   async function entrarUnaVez() {
     $('#app').innerHTML = '<div class="flex items-center justify-center min-h-screen suave">Verificando acceso…</div>';
     try {
@@ -1055,6 +1090,7 @@ const App = (() => {
       armarEstructura();
       if (!escuchando) { window.addEventListener('hashchange', navegar); escuchando = true; }
       navegar();
+      mostrarNovedades(s.usuario, s.sistema.version);
     } catch (e) {
       try { sessionStorage.removeItem('gtoken'); } catch (x) { /* sin almacenamiento */ }
       if (window.CONFIG.TOKEN_PRUEBA) { $('#app').innerHTML = `<p class="p-6">${esc(e.message)}</p>`; return; }

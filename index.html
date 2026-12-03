@@ -197,7 +197,7 @@ window.CONFIG = { API_URL: 'https://script.google.com/macros/s/AKfycbxigx2eZgRXu
 /**
  * Módulo: Núcleo de la interfaz (sesión, API, enrutador, componentes).
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.1.0-beta
+ * Versión: 1.1.1-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 'use strict';
@@ -316,9 +316,10 @@ const ui = {
 
   modal({ titulo, cuerpo, pie = '', tamano = '', alCerrar }) {
     const fondo = document.createElement('div');
+    const idTitulo = `mt-${idUnico()}`;
     fondo.className = 'fondo-modal';
-    fondo.innerHTML = `<div class="modal ${tamano}" role="dialog" aria-modal="true" aria-labelledby="mt-${Date.now()}">
-      <div class="modal-cab"><h2 id="mt-${Date.now()}">${titulo}</h2>
+    fondo.innerHTML = `<div class="modal ${tamano}" role="dialog" aria-modal="true" aria-labelledby="${idTitulo}">
+      <div class="modal-cab"><h2 id="${idTitulo}">${titulo}</h2>
       <button class="btn btn-ico" data-cerrar aria-label="Cerrar">${ico('x')}</button></div>
       <div class="modal-cuerpo">${cuerpo}</div>${pie ? `<div class="modal-pie">${pie}</div>` : ''}</div>`;
     const previo = document.activeElement;
@@ -990,12 +991,73 @@ const Sesion = (() => {
 
 /* ---------- Aplicación ---------- */
 const NOVEDADES_ORDENES = new Map([
+  ['1.1.1-beta', [
+    'Abra Novedades desde la barra superior para consultar el historial de cambios por versión.',
+    'Al crear una Orden de Compra o de Servicio, puede registrar un beneficiario desde el formulario. El beneficiario se guarda de inmediato.'
+  ]],
   ['1.1.0-beta', [
     'Puede registrar excepciones con motivo en OP, OC y OS. Las OP descuadradas quedan en borrador.',
     'Fondo Negro Primero se marca desde 100.000 Bs. sobre el total de la factura y puede ajustarse manualmente.',
     'Pulse Fecha, Proveedor o N.º de orden en el encabezado para ordenar el listado.',
     'Seleccione varias órdenes y emítalas para imprimirlas en lote desde cualquiera de los dos paneles.',
-    'La plantilla de OC y OS de 15 filas aprovecha más espacio de la hoja carta.'
+    'La plantilla de OC y OS de 15 filas aprovecha más espacio de la hoja carta.',
+    'Las novedades de la versión se muestran al iniciar sesión.'
+  ]],
+  ['1.0.14-beta', [
+    'Se distinguen los roles Super Admin y Administración.',
+    'Compras conserva la edición de OC y OS. Tesorería y Administración pueden anularlas según sus permisos.',
+    'Si Google pierde un permiso necesario para el sistema, la Dirección de TI recibe una alerta.'
+  ]],
+  ['1.0.13-beta', [
+    'Las OC y OS admiten hasta 50 ítems por registro, con planillas de 15 o 25 filas y división en partes cuando corresponde.',
+    'Se incorpora la planilla para completar a mano y se muestra la fecha y el usuario que registraron la orden.',
+    'Tesorería puede registrar y anular OC y OS. Los nuevos proveedores se incorporan a Beneficiarios.'
+  ]],
+  ['1.0.12-beta', [
+    'Se habilita el registro manual de OC y OS, con fecha y número opcionales.',
+    'El historial diferencia la fecha de la orden de la fecha de registro, y la búsqueda permite ubicar al beneficiario por nombre o documento.',
+    'Los pagos pasan a registrarse mediante conciliación bancaria.'
+  ]],
+  ['1.0.11-beta', [
+    'La conciliación respeta los números de OP indicados en el archivo y alerta si alguno ya está en uso.',
+    'Se amplía el reconocimiento de cédulas y documentos en los movimientos del Banco de Venezuela.'
+  ]],
+  ['1.0.10-beta', [
+    'Las listas extensas se organizan en páginas y el historial de la tasa BCV muestra los últimos 120 días.',
+    'Se corrige el indicador de carga duplicado.'
+  ]],
+  ['1.0.9-beta', [
+    'Se restaura el acceso cuando falta un permiso de Google y la pantalla de mantenimiento explica cómo resolverlo.'
+  ]],
+  ['1.0.8-beta', [
+    '«No tengo el expediente» sugiere combinaciones de factura y retenciones para cuadrar con lo pagado, y marca la OP como estimada.',
+    'Se incorporan las solicitudes de acceso y se fija la tolerancia de cuadre de una OP en 0,01 Bs.',
+    'Las consultas recientes se reutilizan para acelerar la navegación.'
+  ]],
+  ['1.0.7-beta', [
+    'Se agrega la opción de OP sin factura y se distinguen los borradores en curso y los descuadrados.',
+    'La conciliación sugiere beneficiarios al detectar documentos similares, y se valida el dígito verificador del RIF.',
+    'Se habilita la importación de beneficiarios con revisión previa.'
+  ]],
+  ['1.0.6-beta', [
+    'Se incorpora un entorno de pruebas separado con datos ficticios.',
+    'La ficha del beneficiario resume pagos, frecuencia y órdenes relacionadas. Mejoran las validaciones de documentos y cuentas.'
+  ]],
+  ['1.0.5-beta', [
+    'La interfaz adopta el tema claro y se incorpora la página de privacidad para el inicio de sesión de Google.'
+  ]],
+  ['1.0.3-beta', [
+    'El sistema se instala al iniciar sesión por primera vez con la cuenta propietaria y la aplicación web queda conectada a la API.'
+  ]],
+  ['1.0.2-beta', [
+    'Se incorpora el actualizador desde GitHub, que mantiene la URL de la aplicación al publicar una versión nueva.'
+  ]],
+  ['1.0.1-beta', [
+    'Se amplían las fuentes de respaldo de la tasa BCV y se permite descargar su historial desde la aplicación.'
+  ]],
+  ['1.0.0-beta', [
+    'Primera versión con conciliación bancaria, beneficiarios, OP, OC y OS, documentos imprimibles y tasa BCV.',
+    'Se incorporan el inicio con Google, los permisos por rol, las anulaciones con motivo y la auditoría.'
   ]]
 ]);
 
@@ -1053,6 +1115,24 @@ const App = (() => {
     return entrando;
   }
 
+  function listaNovedades(notas) {
+    return `<ul class="list-disc pl-5 space-y-2">${notas.map((nota) => `<li>${esc(nota)}</li>`).join('')}</ul>`;
+  }
+
+  function abrirHistorialNovedades() {
+    const versionActual = estado.sistema.version;
+    const versionAbierta = NOVEDADES_ORDENES.has(versionActual) ? versionActual : NOVEDADES_ORDENES.keys().next().value;
+    ui.modal({
+      titulo: 'Historial de novedades',
+      cuerpo: `<div class="space-y-2">${Array.from(NOVEDADES_ORDENES, ([version, notas]) =>
+        `<details class="tarjeta p-3" ${version === versionAbierta ? 'open' : ''}>
+          <summary class="font-semibold cursor-pointer">${esc(`v${version}`)}${version === versionActual ? ' · Versión actual' : ''}</summary>
+          <div class="text-sm mt-2">${listaNovedades(notas)}</div>
+        </details>`).join('')}</div>`,
+      pie: '<button type="button" class="btn btn-prim" data-cerrar>Cerrar</button>'
+    });
+  }
+
   async function mostrarNovedades(usuario, version) {
     const novedades = NOVEDADES_ORDENES.get(version);
     if (!novedades) return;
@@ -1067,14 +1147,16 @@ const App = (() => {
       }
     } catch (e) { /* Sin almacenamiento, se muestra el aviso al entrar. */ }
     if (estado.usuario !== usuario || estado.sistema.version !== version) return;
-    ui.modal({
+    const modal = ui.modal({
       titulo: esc(`Novedades de Órdenes · v${version}`),
-      cuerpo: `<ul class="list-disc pl-5 space-y-2">${novedades.map((nota) => `<li>${esc(nota)}</li>`).join('')}</ul>`,
-      pie: '<button type="button" class="btn btn-prim" data-cerrar>Entendido</button>',
-      alCerrar() {
-        if (!clave) return;
+      cuerpo: listaNovedades(novedades),
+      pie: '<button type="button" class="btn btn-prim" data-confirmar-novedades>Entendido</button>'
+    });
+    $('[data-confirmar-novedades]', modal.el).addEventListener('click', () => {
+      if (clave) {
         try { localStorage.setItem(clave, '1'); } catch (e) { /* Sin almacenamiento. */ }
       }
+      modal.cerrar();
     });
   }
 
@@ -1134,6 +1216,7 @@ const App = (() => {
             <div class="ml-auto flex items-center gap-2">
               <span class="pill pill-info hidden sm:inline-flex" title="Tasa oficial BCV">${ico('dollar-sign', 'w-3 h-3')} BCV ${tasa ? fmt.num(tasa.tasa, 2) + ' Bs.' : 'sin tasa'}</span>
               <div class="hidden sm:block text-right leading-tight"><div class="text-sm font-semibold">${esc(u.nombre)}</div><div class="suave text-xs">${esc(u.rol_nombre)}</div></div>
+              <button type="button" id="btn-novedades" class="btn btn-chico shrink-0" aria-haspopup="dialog">Novedades</button>
               <button id="btn-salir" class="btn btn-ico" aria-label="Cerrar sesión" title="Cerrar sesión">${ico('log-out')}</button>
             </div>
           </header>
@@ -1146,6 +1229,7 @@ const App = (() => {
     $('#btn-menu').addEventListener('click', () => alternarMenu(true));
     velo.addEventListener('click', () => alternarMenu(false));
     $$('a.nav', lateral).forEach((a) => a.addEventListener('click', () => alternarMenu(false)));
+    $('#btn-novedades').addEventListener('click', abrirHistorialNovedades);
     $('#btn-salir').addEventListener('click', Sesion.salir);
     ui.iconos();
   }
@@ -2114,7 +2198,7 @@ App.registrar({ id: 'importar', titulo: 'Importar conciliación', icono: 'file-u
 ;
 /**
  * Módulo: Órdenes de Compra y Órdenes de Servicio.
- * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.0-beta
+ * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.1-beta
  * © 2026 Soluciones AFFINITY.
  */
 'use strict';
@@ -2126,6 +2210,15 @@ const Ordenes = (() => {
   const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
   const nombreTipo = (t) => (t === 'COMPRA' ? 'Orden de Compra' : 'Orden de Servicio');
   const conNumero = (o) => `${nombreTipo(o.tipo)}${o.numero ? ' N° ' + o.numero : ' (sin número)'}${o.partes > 1 ? ` · parte ${o.parte} de ${o.partes}` : ''}`;
+
+  function nucleoDocumento(tipo, documento) {
+    let digitos = String(documento || '').replace(/\D/g, '');
+    if (['J', 'G', 'C'].includes(tipo)) {
+      digitos = digitos.replace(/^0+(?=\d{9,}$)/, '');
+      if (digitos.length === 9) digitos = digitos.slice(0, 8);
+    }
+    return digitos.replace(/^0+/, '');
+  }
 
   /** Texto que explica cómo saldrá impresa la orden según la cantidad de ítems. */
   function avisoTabla(n, editando) {
@@ -2274,6 +2367,7 @@ const Ordenes = (() => {
   function formulario(orden, recargar) {
     const clave = 'oc:' + (orden.id || 'nueva-' + orden.tipo + (orden.pago_id ? '-' + orden.pago_id : ''));
     const previo = borrador.leer(clave);
+    const puedeCrearBeneficiario = !orden.id && App.puede('beneficiarios.editar');
     // Registro manual desde expediente: por defecto la planilla sale para llenar a mano (N°, fechas, requisición, proceso, unidad).
     const d = Object.assign({ llenar_a_mano: !orden.id && !orden.pago_id, fecha: '', tipo_pago: 'TRANSFERENCIA', condicion: 'DE CONTADO', descuento_pct: 0, items: [{}], imputacion: [], moneda: 'BOLÍVARES (Bs)', lugar_compra: App.estado.catalogos.institucion.lugar_compra }, orden, previo || {});
     const cat = App.estado.catalogos;
@@ -2307,7 +2401,11 @@ const Ordenes = (() => {
             <div class="sm:col-span-2" data-a-mano><label class="etiqueta" for="oc-proc">Número de proceso</label><input id="oc-proc" class="campo" maxlength="60" value="${esc(d.numero_proceso || '')}" placeholder="AMBG-UC-CD-0000-${new Date().getFullYear()}"></div>
             <div class="sm:col-span-2" data-a-mano><label class="etiqueta" for="oc-unidad">Unidad solicitante</label>
               <input id="oc-unidad" class="campo" list="lista-unidades" value="${esc(d.unidad_solicitante || '')}"><datalist id="lista-unidades">${cat.unidades.map((u) => `<option value="${esc(u)}">`).join('')}</datalist></div>
-            <div class="sm:col-span-2"><label class="etiqueta" for="oc-ben">Proveedor o beneficiario</label><input id="oc-ben" class="campo" maxlength="200" value="${esc(d.beneficiario || '')}" placeholder="Escriba nombre o cédula/RIF para buscar…"><p id="oc-ben-estado" class="ayuda" aria-live="polite"></p></div>
+            <div class="sm:col-span-2">
+              <div class="flex flex-wrap items-center justify-between gap-1"><label class="etiqueta" for="oc-ben">Proveedor o beneficiario</label>
+                ${puedeCrearBeneficiario ? `<button type="button" class="btn btn-chico" id="oc-nuevo-beneficiario">${ico('user-plus')} Nuevo beneficiario</button>` : ''}</div>
+              <input id="oc-ben" class="campo" maxlength="200" value="${esc(d.beneficiario || '')}" placeholder="Escriba nombre o cédula/RIF para buscar…"><p id="oc-ben-estado" class="ayuda" aria-live="polite"></p>
+            </div>
             <div><label class="etiqueta" for="oc-tipodoc">Tipo</label><select id="oc-tipodoc" class="campo">${ui.opciones(['J', 'G', 'V', 'E', 'P'], d.tipo_doc, '—')}</select></div>
             <div><label class="etiqueta" for="oc-doc">R.I.F. / C.I.</label><input id="oc-doc" class="campo" inputmode="numeric" value="${esc(d.documento || '')}"><p id="oc-doc-ayuda" class="ayuda"></p></div>
             <div><label class="etiqueta" for="oc-tpago">Tipo de pago</label><input id="oc-tpago" class="campo" list="lista-tpago" value="${esc(d.tipo_pago)}"><datalist id="lista-tpago"><option value="TRANSFERENCIA"><option value="CHEQUE"><option value="EFECTIVO"></datalist></div>
@@ -2443,55 +2541,98 @@ const Ordenes = (() => {
       const ultimo = $(`[data-it="${items.length - 1}"][data-k="descripcion"]`, el);
       if (ultimo) ultimo.focus();
     });
-    const revisarDoc = ui.validarDocumento($('#oc-tipodoc', el), $('#oc-doc', el), $('#oc-doc-ayuda', el));
+    const campoNombre = $('#oc-ben', el);
+    const campoTipo = $('#oc-tipodoc', el);
+    const campoDocumento = $('#oc-doc', el);
+    const botonAlta = $('#oc-nuevo-beneficiario', el);
+    const revisarDoc = ui.validarDocumento(campoTipo, campoDocumento, $('#oc-doc-ayuda', el));
     const estadoBen = $('#oc-ben-estado', el);
+    let modalBeneficiarioAbierto = false;
+    let revisionProveedor = 0;
+    const datosProveedor = () => ({
+      nombre: campoNombre.value.trim(), tipo_doc: campoTipo.value, documento: campoDocumento.value.replace(/\D/g, '')
+    });
+    const proveedorVigente = (revision, { nombre, tipo_doc, documento }) => el.isConnected && !modalBeneficiarioAbierto &&
+      revision === revisionProveedor && nombre === campoNombre.value.trim() && tipo_doc === campoTipo.value &&
+      documento === campoDocumento.value.replace(/\D/g, '');
+    const buscarProveedor = async ({ tipo_doc, documento }) => {
+      const texto = tipo_doc ? nucleoDocumento(tipo_doc, documento) : documento;
+      const resultados = await api('beneficiarios.buscar', { texto }, { silencioso: true });
+      return resultados.filter((b) => (!tipo_doc || b.tipo_doc === tipo_doc) &&
+        nucleoDocumento(b.tipo_doc, b.documento) === nucleoDocumento(b.tipo_doc, documento));
+    };
+    const usarBeneficiario = (b, estado = 'Registrado en Beneficiarios.') => {
+      revisionProveedor++;
+      campoNombre.value = b.nombre;
+      campoTipo.value = b.tipo_doc;
+      campoDocumento.value = b.documento;
+      revisarDoc();
+      totales();
+      estadoBen.textContent = estado;
+    };
+    if (botonAlta) botonAlta.addEventListener('click', () => {
+      if (modalBeneficiarioAbierto) return;
+      modalBeneficiarioAbierto = true;
+      revisionProveedor++;
+      Beneficiarios.formulario(datosProveedor(), (b) => {
+        if (el.isConnected) usarBeneficiario(b, b.existente ? 'Se usó el beneficiario ya registrado.' : 'Beneficiario guardado y seleccionado.');
+      }, { reutilizarExistente: true, alCerrar: () => { modalBeneficiarioAbierto = false; } });
+    });
     // Proveedor nuevo: se registra en Beneficiarios en cuanto nombre y documento están completos y el RIF/cédula es válido.
     let registradoDoc = '';
     async function revisarProveedor() {
-      const nombre = $('#oc-ben', el).value.trim();
-      const tipo = $('#oc-tipodoc', el).value;
-      const doc = $('#oc-doc', el).value.replace(/\D/g, '');
+      const datos = datosProveedor();
+      const { nombre, tipo_doc: tipo, documento: doc } = datos;
+      const revision = revisionProveedor;
+      if (!proveedorVigente(revision, datos)) return;
       estadoBen.textContent = '';
       if (nombre.length < 3 || !tipo || doc.length < 5) return;
+      const clave = tipo + doc;
       try {
-        const r = await api('beneficiarios.buscar', { texto: doc }, { silencioso: true });
-        const c = r.filter((b) => b.tipo_doc === tipo && b.documento.replace(/\D/g, '').replace(/^0+/, '') === doc.replace(/^0+/, ''));
-        if (c.length) { estadoBen.textContent = 'Registrado en Beneficiarios.'; return; }
+        const coincidencias = await buscarProveedor(datos);
+        if (!proveedorVigente(revision, datos)) return;
+        if (coincidencias.length) { estadoBen.textContent = 'Registrado en Beneficiarios.'; return; }
         if (!App.puede('beneficiarios.editar')) { estadoBen.textContent = 'Proveedor nuevo: se registrará al guardar la orden.'; return; }
         if (!reglas.documento(tipo, doc).ok) { estadoBen.textContent = 'Proveedor nuevo: corrija el documento y se registrará en Beneficiarios.'; return; }
-        const clave = tipo + doc;
         if (registradoDoc === clave) return;
         registradoDoc = clave;
         const b = await api('beneficiarios.guardar', { tipo_doc: tipo, documento: doc, nombre }, { escritura: true, silencioso: true });
+        if (!proveedorVigente(revision, datos)) return;
         estadoBen.textContent = `Proveedor nuevo registrado en Beneficiarios: ${b.nombre}.`;
         ui.toast(`Proveedor nuevo registrado en Beneficiarios: ${b.nombre}.`, 'exito');
       } catch (e) {
-        registradoDoc = '';
+        if (registradoDoc === clave) registradoDoc = '';
+        if (!proveedorVigente(revision, datos)) return;
         estadoBen.textContent = e.codigo === 'DUPLICADO' ? 'Registrado en Beneficiarios.' : 'Proveedor nuevo: se registrará al guardar la orden.';
       }
     }
-    ui.autocompletarBeneficiario($('#oc-ben', el), (b) => {
-      $('#oc-ben', el).value = b.nombre; $('#oc-tipodoc', el).value = b.tipo_doc; $('#oc-doc', el).value = b.documento; revisarDoc(); totales();
-      estadoBen.textContent = 'Registrado en Beneficiarios.';
+    ui.autocompletarBeneficiario(campoNombre, (b) => {
+      usarBeneficiario(b);
       if (b.problemas && b.problemas.length) ui.toast(`Revise los datos de ${b.nombre}: ${b.problemas.join(' · ')}`, 'aviso', 8000);
     });
     // También se busca escribiendo la cédula/RIF: si hay un solo registrado con ese número, se completa el nombre.
-    $('#oc-doc', el).addEventListener('blur', async () => {
-      const doc = $('#oc-doc', el).value.replace(/\D/g, '');
-      if (doc.length < 5) return;
+    campoDocumento.addEventListener('blur', async (evento) => {
+      if (botonAlta && evento.relatedTarget === botonAlta) return;
+      const datos = datosProveedor();
+      const revision = revisionProveedor;
+      if (datos.documento.length < 5 || !proveedorVigente(revision, datos)) return;
       try {
-        const r = await api('beneficiarios.buscar', { texto: doc }, { silencioso: true });
-        const t = $('#oc-tipodoc', el).value;
-        const c = r.filter((b) => !t || b.tipo_doc === t);
-        if (c.length === 1 && c[0].nombre !== $('#oc-ben', el).value) {
-          $('#oc-ben', el).value = c[0].nombre; $('#oc-tipodoc', el).value = c[0].tipo_doc; $('#oc-doc', el).value = c[0].documento; revisarDoc(); totales();
-          ui.toast(`Proveedor encontrado: ${c[0].nombre}.`, 'info');
+        const coincidencias = await buscarProveedor(datos);
+        if (!proveedorVigente(revision, datos)) return;
+        if (coincidencias.length === 1 && coincidencias[0].nombre !== campoNombre.value) {
+          usarBeneficiario(coincidencias[0]);
+          ui.toast(`Proveedor encontrado: ${coincidencias[0].nombre}.`, 'info');
+          return;
         }
       } catch (e) { /* la búsqueda es solo una ayuda */ }
-      revisarProveedor();
+      if (proveedorVigente(revision, datos)) revisarProveedor();
     });
-    $('#oc-ben', el).addEventListener('change', () => setTimeout(revisarProveedor, 350));
-    $('#oc-tipodoc', el).addEventListener('change', revisarProveedor);
+    campoNombre.addEventListener('change', () => {
+      const datos = datosProveedor();
+      const revision = revisionProveedor;
+      setTimeout(() => { if (proveedorVigente(revision, datos)) revisarProveedor(); }, 350);
+    });
+    campoTipo.addEventListener('change', revisarProveedor);
     if (d.documento) revisarProveedor();
     $$('input[name=oc-tipo]', el).forEach((r) => r.addEventListener('change', () => {
       $('h2', m.el).textContent = `Nueva ${nombreTipo(r.value).toLowerCase()} (registro manual)`;
@@ -2550,7 +2691,7 @@ App.registrar({ id: 'ordenes', titulo: 'Compras y servicios', icono: 'clipboard-
 /**
  * Módulo: Registro de beneficiarios y proveedores, con ficha de historial de pagos.
  * Los registros con errores de documento o cuenta aparecen primero para corregirlos.
- * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.0.7-beta
+ * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.1-beta
  * © 2026 Soluciones AFFINITY.
  */
 'use strict';
@@ -2724,10 +2865,11 @@ const Beneficiarios = (() => {
     });
   }
 
-  function formulario(b, recargar) {
+  function formulario(b, recargar, { reutilizarExistente = false, alCerrar } = {}) {
     const m = ui.modal({
       titulo: b.id ? 'Editar beneficiario' : 'Nuevo beneficiario',
-      cuerpo: `<form class="grid grid-cols-1 sm:grid-cols-4 gap-3" novalidate>
+      cuerpo: `${reutilizarExistente ? '<p class="suave text-sm mb-3">El beneficiario se guarda al pulsar Guardar, aunque la orden siga sin guardar.</p>' : ''}
+      <form class="grid grid-cols-1 sm:grid-cols-4 gap-3" novalidate>
         <div><label class="etiqueta" for="b-tipo">Tipo</label><select id="b-tipo" class="campo">${ui.opciones(['V', 'E', 'J', 'G', 'P'], b.tipo_doc, '—')}</select></div>
         <div class="sm:col-span-3"><label class="etiqueta" for="b-doc">Cédula / RIF (solo números)</label><input id="b-doc" class="campo" inputmode="numeric" value="${esc(b.documento || '')}"><p class="ayuda" id="b-doc-ayuda"></p></div>
         <div class="sm:col-span-4"><label class="etiqueta" for="b-nom">Nombre o razón social</label><input id="b-nom" class="campo" maxlength="200" value="${esc(b.nombre || '')}"></div>
@@ -2737,32 +2879,35 @@ const Beneficiarios = (() => {
         <div class="sm:col-span-4"><label class="etiqueta" for="b-notas">Notas</label><textarea id="b-notas" class="campo" maxlength="500">${esc(b.notas || '')}</textarea></div>
         ${b.id ? `<label class="check sm:col-span-4"><input type="checkbox" id="b-activo" ${b.activo !== false ? 'checked' : ''}><span>Activo (desmarque para ocultarlo de las búsquedas; no se borra)</span></label>` : ''}
       </form>`,
-      pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn btn-prim" id="b-guardar">Guardar</button>'
+      pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn btn-prim" id="b-guardar">Guardar</button>',
+      alCerrar
     });
     const el = m.el;
     const cuentaOk = ui.validarCuenta($('#b-cta', el), $('#b-cta-ayuda', el));
     const docOk = ui.validarDocumento($('#b-tipo', el), $('#b-doc', el), $('#b-doc-ayuda', el));
     $('#b-guardar', el).addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
-      if (!docOk() || !cuentaOk()) {
-        const seguir = await ui.confirmar({ titulo: 'Datos con errores', mensaje: 'La cédula/RIF o la cuenta no cumplen las reglas. Se guardará marcado como "con errores" y aparecerá de primero en la lista hasta corregirlo. ¿Guardar así?', textoBoton: 'Guardar con errores' });
-        if (!seguir) return;
-      }
       ui.ocupado(btn, true);
       try {
+        if (!docOk() || !cuentaOk()) {
+          const seguir = await ui.confirmar({ titulo: 'Datos con errores', mensaje: 'La cédula/RIF o la cuenta no cumplen las reglas. Se guardará marcado como "con errores" y aparecerá de primero en la lista hasta corregirlo. ¿Guardar así?', textoBoton: 'Guardar con errores' });
+          if (!seguir || !el.isConnected) return;
+        }
         const r = await api('beneficiarios.guardar', {
           id: b.id, tipo_doc: $('#b-tipo', el).value, documento: $('#b-doc', el).value, nombre: $('#b-nom', el).value,
           cuenta: $('#b-cta', el).value, telefono: $('#b-tel', el).value, correo: $('#b-mail', el).value, notas: $('#b-notas', el).value,
-          activo: $('#b-activo', el) ? $('#b-activo', el).checked : true
+          activo: $('#b-activo', el) ? $('#b-activo', el).checked : true,
+          reutilizar_existente: reutilizarExistente || undefined
         }, { escritura: true });
         m.cerrar();
-        ui.toast(r.avisos && r.avisos.length ? `Guardado con errores: ${r.avisos.join(' · ')}` : 'Beneficiario guardado.', r.avisos && r.avisos.length ? 'aviso' : 'exito', 7000);
-        recargar();
+        if (r.existente) ui.toast('El documento ya estaba registrado. Se usó la ficha existente.', 'info', 7000);
+        else ui.toast(r.avisos && r.avisos.length ? `Guardado con errores: ${r.avisos.join(' · ')}` : 'Beneficiario guardado.', r.avisos && r.avisos.length ? 'aviso' : 'exito', 7000);
+        recargar(r);
       } catch (e) { ui.error(e); } finally { ui.ocupado(btn, false); }
     });
   }
 
-  return { render, ficha };
+  return { render, ficha, formulario };
 })();
 
 App.registrar({ id: 'beneficiarios', titulo: 'Beneficiarios', icono: 'users', permiso: 'ver', render: Beneficiarios.render });

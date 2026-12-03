@@ -1257,7 +1257,7 @@ function autorizarCorreo() {
 
 const APP = {
   nombre: 'ERP Guanipa · Órdenes',
-  version: '1.1.4-beta',
+  version: '1.1.5-beta',
   zona: 'America/Caracas',
   nombreLibro: 'ERP Guanipa - Base de Datos',
   nombreCarpetaRaiz: 'ERP Guanipa - Documentos'
@@ -2424,7 +2424,7 @@ function recortarDetalle(detalle) {
 /**
  * Módulo: Credenciales locales, activación y sesiones revocables de Órdenes.
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.1.3-beta
+ * Versión: 1.1.5-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -2483,6 +2483,17 @@ function bytesAccesoLocal(secreto, contexto) {
 
 function materialAccesoLocal(secreto, etiqueta) {
   return bytesAccesoLocal(secreto, 'nonce:' + etiqueta + ':' + uuid() + ':' + uuid() + ':' + Date.now());
+}
+
+function generarCodigoTemporal(secreto) {
+  const cantidadCodigos = 100000000;
+  const limiteUniforme = Math.floor(2 ** 32 / cantidadCodigos) * cantidadCodigos;
+  let numero;
+  do {
+    const [a, b, c, d] = materialAccesoLocal(secreto, 'temporal');
+    numero = (a & 255) * 0x1000000 + (b & 255) * 0x10000 + (c & 255) * 0x100 + (d & 255);
+  } while (numero >= limiteUniforme);
+  return String(numero % cantidadCodigos).padStart(8, '0');
 }
 
 function textoClaveAccesoLocal(clave, secreto) {
@@ -2641,8 +2652,10 @@ function adminEmitirClaveTemporal(datos, administrador) {
     }
     const secreto = secretoAccesoLocal(datos.semilla);
     const anterior = leerAccesoLocal(usuario.id);
-    const temporal = Utilities.base64Encode(materialAccesoLocal(secreto, 'temporal'))
-      .replace(/\+/g, '-').replace(/\//g, '_').slice(0, 24);
+    let temporal = generarCodigoTemporal(secreto);
+    while (anterior && anterior.temporalHasta && comprobarClaveAccesoLocal(temporal, secreto, anterior.hash)) {
+      temporal = generarCodigoTemporal(secreto);
+    }
     const temporalHasta = Date.now() + ACCESO_LOCAL.vigenciaTemporal;
     guardarAccesoLocal(usuario.id, {
       hash: hashClaveAccesoLocal(temporal, secreto),

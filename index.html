@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes (Pago, Compra y Servicio)
-  Versión: 1.1.3-beta
+  Versión: 1.1.4-beta
   © 2026 Soluciones AFFINITY. Todos los derechos reservados.
 -->
 <html lang="es">
@@ -196,7 +196,7 @@ window.CONFIG = { API_URL: 'https://script.google.com/macros/s/AKfycbxigx2eZgRXu
 /**
  * Módulo: Núcleo de la interfaz (sesión, API, enrutador, componentes).
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.1.3-beta
+ * Versión: 1.1.4-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 'use strict';
@@ -441,11 +441,24 @@ const ui = {
   ocupado(boton, si) { if (!boton) return; boton.disabled = si; boton.classList.toggle('cargando', si); },
   error(e) { console.error(e); ui.toast(e && e.message ? e.message : String(e), 'error'); },
 
-  paginacion(total, pagina, porPagina, alCambiar) {
+  async exportarOrdenes(boton, filtros) {
+    ui.ocupado(boton, true);
+    try {
+      const r = await api('ordenes.exportar', filtros);
+      const url = URL.createObjectURL(new Blob([r.csv], { type: 'text/csv;charset=utf-8' }));
+      const descarga = Object.assign(document.createElement('a'), { href: url, download: r.nombre });
+      document.body.appendChild(descarga);
+      descarga.click();
+      descarga.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { ui.error(e); } finally { ui.ocupado(boton, false); }
+  },
+
+  paginacion(total, pagina, porPagina, alCambiar, mostrarTotal = true) {
     const paginas = Math.max(1, Math.ceil(total / porPagina));
     const cont = document.createElement('div');
     cont.className = 'flex items-center justify-between gap-2 px-3 py-2 text-sm';
-    cont.innerHTML = `<span class="suave">${fmt.num(total, 0)} registro(s) · página ${pagina} de ${paginas}</span>
+    cont.innerHTML = `<span class="suave">${mostrarTotal ? fmt.num(total, 0) + ' registro(s) · ' : ''}Página ${pagina} de ${paginas}</span>
       <div class="flex gap-1"><button class="btn btn-chico" data-p="${pagina - 1}" ${pagina <= 1 ? 'disabled' : ''} aria-label="Página anterior">${ico('chevron-left')}</button>
       <button class="btn btn-chico" data-p="${pagina + 1}" ${pagina >= paginas ? 'disabled' : ''} aria-label="Página siguiente">${ico('chevron-right')}</button></div>`;
     $$('[data-p]', cont).forEach((b) => b.addEventListener('click', () => alCambiar(Number(b.dataset.p))));
@@ -493,9 +506,9 @@ const ui = {
         lista = document.createElement('div');
         lista.className = 'autocompletar';
         lista.setAttribute('role', 'listbox');
-        lista.innerHTML = (texto ? '' : '<div class="suave text-xs px-3 py-1">Beneficiarios más frecuentes · escriba para buscar</div>') +
+        lista.innerHTML = (texto ? '' : '<div class="suave text-xs px-3 py-1">Escriba para buscar beneficiarios</div>') +
           (r.length ? r.map((b, i) => `<button type="button" role="option" data-i="${i}"><strong>${esc(b.nombre)}</strong>${b.problemas && b.problemas.length ? ' <span class="pill pill-aviso">revisar datos</span>' : ''}
-          <span class="suave text-xs block">${esc(fmt.doc(b.tipo_doc, b.documento))} · ${esc(b.cuenta || 'sin cuenta')}${b.banco ? ' · ' + esc(b.banco) : ''}</span></button>`).join('')
+          ${b.documento ? `<span class="suave text-xs block">${esc(fmt.doc(b.tipo_doc, b.documento))} · ${esc(b.cuenta || 'sin cuenta')}${b.banco ? ' · ' + esc(b.banco) : ''}</span>` : ''}</button>`).join('')
             : '<div class="suave text-sm px-3 py-2">No está registrado. Complete los datos y se registrará al guardar.</div>');
         cont.appendChild(lista);
         $$('button', lista).forEach((b) => b.addEventListener('click', () => { alElegir(r[Number(b.dataset.i)]); cerrar(); }));
@@ -763,11 +776,26 @@ function editorExcepcion(prefijo, campos, inicial = null) {
 }
 
 /* ---------- Borradores locales (por si se va la luz o el internet) ---------- */
-const borrador = {
-  guardar(clave, datos) { try { localStorage.setItem('borrador:' + clave, JSON.stringify({ cuando: Date.now(), datos })); } catch (e) { /* almacenamiento lleno o bloqueado */ } },
-  leer(clave) { try { const v = JSON.parse(localStorage.getItem('borrador:' + clave)); return v && Date.now() - v.cuando < 7 * 864e5 ? v.datos : null; } catch (e) { return null; } },
-  borrar(clave) { try { localStorage.removeItem('borrador:' + clave); } catch (e) { /* sin acceso */ } }
-};
+const borrador = (() => {
+  const llave = (clave) => {
+    const u = App.estado.usuario;
+    return u ? `borrador:${JSON.stringify([u.id || u.email, u.rol, App.estado.sistema.entorno, clave])}` : null;
+  };
+  return {
+    guardar(clave, datos) {
+      const k = llave(clave);
+      try { if (k) localStorage.setItem(k, JSON.stringify({ cuando: Date.now(), datos })); } catch (e) { /* almacenamiento bloqueado */ }
+    },
+    leer(clave) {
+      const k = llave(clave);
+      try { const v = k && JSON.parse(localStorage.getItem(k)); return v && Date.now() - v.cuando < 7 * 864e5 ? v.datos : null; } catch (e) { return null; }
+    },
+    borrar(clave) {
+      const k = llave(clave);
+      try { if (k) localStorage.removeItem(k); } catch (e) { /* sin acceso */ }
+    }
+  };
+})();
 
 /* ---------- Cliente de la API ---------- */
 class ErrorApi extends Error {
@@ -896,6 +924,9 @@ async function llamarApi(accion, datos, opciones) {
       try { cuerpo = JSON.parse(texto); } catch (e) { throw new ErrorApi('El servidor respondió algo inesperado. Intente de nuevo.', 'RESPUESTA'); }
       avisoRed(false);
       if (cuerpo.ok) return cuerpo;
+      if (accion !== 'sesion.iniciar' && ['NO_AUTORIZADO', 'USAR_ACCESO_LOCAL'].includes(cuerpo.codigo) && !Sesion.esLocal()) {
+        Sesion.volverAlAcceso(cuerpo.error);
+      }
       if (['TOKEN_INVALIDO', 'SIN_SESION'].includes(cuerpo.codigo)) {
         if (!acceso && accion !== 'sesion.iniciar') {
           if (Sesion.esLocal()) Sesion.expirar();
@@ -1059,6 +1090,13 @@ const Sesion = (() => {
             volverAlAcceso(mensaje);
             throw new ErrorApi(mensaje, 'SIN_SESION');
           }
+          if (App.estado.usuario?.rol !== verificacion.datos.usuario.rol) {
+            confirmado = true;
+            guardarGoogle(t);
+            m.cerrar();
+            location.reload();
+            throw new ErrorApi('Su rol cambió. Se actualizará la pantalla.', 'SIN_SESION');
+          }
           confirmado = true;
           guardarGoogle(t);
           m.cerrar();
@@ -1108,11 +1146,16 @@ const Sesion = (() => {
     volverAlAcceso(mensaje);
   }
   return { token, iniciarGis, cargarGuardado, renovar, salir, guardarGoogle, guardarLocal, esLocal, debeCambiarClave,
-    limpiar, mensajePendiente, expirar, googleSolicitado: () => googleSolicitado };
+    limpiar, mensajePendiente, expirar, volverAlAcceso, googleSolicitado: () => googleSolicitado };
 })();
 
 /* ---------- Aplicación ---------- */
 const NOVEDADES_ORDENES = new Map([
+  ['1.1.4-beta', [
+    'Órdenes incorpora los perfiles Superadmin, Director, Coordinador, Apoyo y Auditor.',
+    'Director puede consultar el historial de cambios y exportar órdenes desde los listados.',
+    'Superadmin puede asignar los perfiles y retirar el inicio de sesión por Google de cada cuenta desde Usuarios.'
+  ]],
   ['1.1.3-beta', [
     'Puede iniciar sesión con el nombre de usuario asignado por la Dirección de TI.',
     'En el primer acceso con una clave temporal, el sistema le pedirá elegir su propia contraseña.',
@@ -1562,7 +1605,7 @@ const App = (() => {
 ;
 /**
  * Módulo: Panel de indicadores del mes.
- * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.0.0-beta
+ * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.4-beta
  * © 2026 Soluciones AFFINITY.
  */
 'use strict';
@@ -1571,13 +1614,14 @@ App.registrar({
   id: 'panel',
   titulo: 'Panel',
   icono: 'layout-dashboard',
-  permiso: 'ver',
+  permiso: 'panel.ver',
   async render(cont, p) {
     const hoy = new Date();
     const anio = Number(p.anio) || hoy.getFullYear();
     const mes = Number(p.mes) || hoy.getMonth() + 1;
     const d = await api('panel.resumen', { anio, mes });
     const k = d.kpis;
+    const detalle = App.puede('detalle.ver');
     const tarjeta = (etiqueta, valor, extra, enlace, icono) => `
       <${enlace ? `a href="${enlace}"` : 'div'} class="tarjeta p-4 block" style="text-decoration:none;color:inherit">
         <div class="flex items-center justify-between"><span class="kpi-etiqueta">${etiqueta}</span>${ico(icono, 'w-4 h-4 suave')}</div>
@@ -1585,10 +1629,10 @@ App.registrar({
       </${enlace ? 'a' : 'div'}>`;
     const avisos = [];
     if (App.puede('admin') && App.estado.solicitudesPendientes) avisos.push(`<a href="#/admin?tab=usuarios">${App.estado.solicitudesPendientes} solicitud(es) de acceso</a> esperando su aprobación.`);
-    if (k.op_borradores) avisos.push(`<a href="#/pagos?op=BORRADOR&anio=${anio}&mes=${mes}">${k.op_borradores} orden(es) con borrador guardado</a> en curso: revíselas y genérelas.`);
+    if (k.op_borradores) avisos.push(`<a href="#/pagos?op=BORRADOR&anio=${anio}&mes=${mes}">${k.op_borradores} orden(es) con borrador guardado</a> en curso.`);
     if (k.por_completar) avisos.push(`<a href="#/pagos?estado_datos=POR_COMPLETAR&anio=${anio}&mes=${mes}">${k.por_completar} pago(s) por completar</a> antes de poder emitir su Orden de Pago.`);
-    if (k.sin_tasa) avisos.push(`${k.sin_tasa} pago(s) sin tasa BCV. <a href="#/tasas">Revise las tasas</a>.`);
-    if (d.beneficiarios_con_problemas) avisos.push(`<a href="#/beneficiarios?estado=PROBLEMA">${d.beneficiarios_con_problemas} beneficiario(s)</a> con errores en la cédula/RIF o en la cuenta.`);
+    if (k.sin_tasa) avisos.push(`${k.sin_tasa} pago(s) sin tasa BCV.${App.puede('tasas.ver') ? ' <a href="#/tasas">Revise las tasas</a>.' : ''}`);
+    if (detalle && d.beneficiarios_con_problemas) avisos.push(`<a href="#/beneficiarios?estado=PROBLEMA">${d.beneficiarios_con_problemas} beneficiario(s)</a> con errores en la cédula/RIF o en la cuenta.`);
     if (!k.cantidad && App.enPruebas()) avisos.push('Los datos de prueba están en los dos meses anteriores: cambie el mes arriba o <a href="#/pagos?anio=&mes=">vea todos los pagos</a>.');
     if (!d.tasa_hoy || !d.tasa_hoy.exacta) avisos.push('La tasa BCV de hoy aún no está registrada; se usa la última disponible.');
 
@@ -1602,18 +1646,18 @@ App.registrar({
         ${tarjeta('Pagado en el mes', fmt.bs(k.total_bs), fmt.usd(k.total_usd) + ' a tasa BCV de cada día', `#/pagos?anio=${anio}&mes=${mes}`, 'banknote')}
         ${tarjeta('Pagos registrados', fmt.num(k.cantidad, 0), `${k.anuladas} anulado(s)`, `#/pagos?anio=${anio}&mes=${mes}`, 'receipt')}
         ${tarjeta('Órdenes de Pago pendientes', fmt.num(k.op_pendientes, 0), `${k.op_generadas} generada(s) · ${k.por_completar} por completar`, `#/pagos?anio=${anio}&mes=${mes}&op=PENDIENTE`, 'file-clock')}
-        ${tarjeta('Tasa BCV hoy', d.tasa_hoy ? fmt.num(d.tasa_hoy.tasa, 2) + ' Bs.' : '—', d.variacion_semana !== null ? `${d.variacion_semana >= 0 ? '+' : ''}${fmt.num(d.variacion_semana, 2)}% en 7 días` : '', '#/tasas', 'trending-up')}
+        ${tarjeta('Tasa BCV hoy', d.tasa_hoy ? fmt.num(d.tasa_hoy.tasa, 2) + ' Bs.' : '—', d.variacion_semana != null ? `${d.variacion_semana >= 0 ? '+' : ''}${fmt.num(d.variacion_semana, 2)}% en 7 días` : '', App.puede('tasas.ver') ? '#/tasas' : '', 'trending-up')}
       </section>
       <section class="grid grid-cols-1 lg:grid-cols-5 gap-3 mb-4">
         <div class="tarjeta p-4 lg:col-span-3"><h2 class="font-semibold mb-3">Pagos por categoría (US$)</h2><div style="height:${Math.max(220, d.por_categoria.length * 30)}px"><canvas id="g-cat" aria-label="Gráfico de pagos por categoría"></canvas></div></div>
         <div class="tarjeta p-4 lg:col-span-2"><h2 class="font-semibold mb-3">Tasa BCV últimos 30 días</h2><div style="height:240px"><canvas id="g-tasa" aria-label="Gráfico de la tasa BCV"></canvas></div></div>
       </section>
       <section class="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        <div class="tarjeta lg:col-span-2"><div class="flex items-center p-4 pb-2"><h2 class="font-semibold">Últimos pagos</h2><a class="ml-auto text-sm" href="#/pagos">Ver todos</a></div>
+        ${detalle ? `<div class="tarjeta lg:col-span-2"><div class="flex items-center p-4 pb-2"><h2 class="font-semibold">Últimos pagos</h2><a class="ml-auto text-sm" href="#/pagos">Ver todos</a></div>
           <div class="tabla-env"><table class="tabla"><thead><tr><th>N°</th><th>Fecha</th><th>Beneficiario</th><th class="num">Monto</th><th>Estado</th></tr></thead><tbody>
           ${d.ultimos.map((x) => `<tr><td>${x.numero}</td><td>${fmt.fecha(x.fecha)}</td><td>${esc(x.beneficiario || '—')}</td><td class="num">${fmt.bs(x.monto)}</td>
             <td>${x.estado_datos === 'POR_COMPLETAR' ? '<span class="pill pill-aviso">Por completar</span>' : x.op_generada ? '<span class="pill pill-ok">OP generada</span>' : '<span class="pill pill-neutro">OP pendiente</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="suave">Sin pagos en el mes.</td></tr>'}
-          </tbody></table></div></div>
+          </tbody></table></div></div>` : ''}
         <div class="tarjeta p-4"><h2 class="font-semibold mb-3">Compras y servicios del mes</h2>
           <dl class="grid grid-cols-2 gap-3 text-sm">
             <div><dt class="suave">Órdenes de compra</dt><dd class="kpi-valor">${k.ordenes_compra}</dd></div>
@@ -1649,7 +1693,7 @@ App.registrar({
 ;
 /**
  * Módulo: Pagos realizados y Órdenes de Pago.
- * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.0-beta
+ * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.4-beta
  * © 2026 Soluciones AFFINITY.
  */
 'use strict';
@@ -1714,6 +1758,9 @@ const Pagos = (() => {
       ordenar_por: ['fecha', 'proveedor', 'numero'].includes(p.ordenar_por) ? p.ordenar_por : 'numero',
       direccion: p.direccion === 'asc' ? 'asc' : 'desc'
     };
+    const detalle = App.puede('detalle.ver');
+    const mostrarMontos = detalle || App.puede('panel.ver');
+    const crear = App.puede('pagos.crear') && ['APOYO', 'COORDINADOR'].includes(App.estado.usuario.rol);
     const cats = App.estado.catalogos.categorias.map((c) => c.nombre);
     const lista = listadoOrdenes(cont, filtros, {
       accion: App.puede('op.generar') ? 'op.emitirLote' : '',
@@ -1727,7 +1774,8 @@ const Pagos = (() => {
       <div class="flex flex-wrap items-center gap-2 mb-3">
         <h1 class="titulo-pagina mr-auto">Pagos y Órdenes de Pago</h1>
         ${App.puede('pagos.importar') ? `<a class="btn" href="#/importar">${ico('file-up')} Importar conciliación</a>` : ''}
-
+        ${App.puede('ordenes.exportar') ? `<button class="btn" id="btn-exportar">${ico('download')} Exportar CSV</button>` : ''}
+        ${crear ? `<button class="btn btn-prim" id="btn-pago-nuevo">${ico('plus')} Registrar pago manual</button>` : ''}
       </div>
       <div class="tarjeta p-3 mb-3 flex flex-wrap gap-2 items-center">
         ${ui.selectorPeriodo(filtros.anio, filtros.mes)}
@@ -1736,7 +1784,7 @@ const Pagos = (() => {
         <select id="f-estado" class="campo" style="width:auto" aria-label="Estado">${ui.opciones([{ valor: 'ACTIVA', texto: 'Activas' }, { valor: 'ANULADA', texto: 'Anuladas' }], filtros.estado, 'Estado: todos')}</select>
         <select id="f-cat" class="campo" style="width:auto;max-width:220px" aria-label="Categoría">${ui.opciones(cats, filtros.categoria, 'Todas las categorías')}</select>
         <div class="relative flex-1 min-w-[200px]"><label class="sr-only" for="f-texto">Buscar</label>
-          <input id="f-texto" class="campo" placeholder="Buscar N°, beneficiario, cédula/RIF, descripción…" value="${esc(filtros.texto)}"></div>
+          <input id="f-texto" class="campo" placeholder="${detalle ? 'Buscar N°, beneficiario, cédula/RIF, descripción…' : 'Buscar N° o beneficiario…'}" value="${esc(filtros.texto)}"></div>
       </div>
       <div id="resumen" class="flex flex-wrap gap-2 mb-3"></div>
       ${lista.herramientas}
@@ -1757,35 +1805,39 @@ const Pagos = (() => {
     }
     ['#f-anio', '#f-mes', '#f-datos', '#f-op', '#f-estado', '#f-cat'].forEach((s) => $(s, cont).addEventListener('change', () => aplicar()));
     $('#f-texto', cont).addEventListener('input', demorar(() => aplicar(), 350));
+    $('#btn-exportar', cont)?.addEventListener('click', (ev) => ui.exportarOrdenes(ev.currentTarget, { ...filtros, tipo: 'OP' }));
+    $('#btn-pago-nuevo', cont)?.addEventListener('click', () => editarPago(null, cargar).catch(ui.error));
     lista.iniciar();
 
     function cargar() {
       const tabla = $('#tabla', cont);
       return lista.consultar('pagos.listar', (r) => {
-        $('#resumen', cont).innerHTML = `
+        $('#resumen', cont).innerHTML = mostrarMontos && r.totales ? `
           <span class="pill pill-info">Total: ${fmt.bs(r.totales.monto)} · ${fmt.usd(r.totales.monto_usd)}</span>
           <span class="pill pill-aviso">${r.totales.por_completar} por completar</span>
           <span class="pill pill-neutro">${r.totales.op_pendientes} OP pendientes</span>
           ${r.totales.op_borradores ? `<a class="pill pill-info" href="#/pagos?anio=${filtros.anio}&mes=${filtros.mes}&op=BORRADOR">${r.totales.op_borradores} con borrador en curso</a>` : ''}
-          ${r.totales.anuladas ? `<span class="pill pill-peligro">${r.totales.anuladas} anuladas</span>` : ''}`;
+          ${r.totales.anuladas ? `<span class="pill pill-peligro">${r.totales.anuladas} anuladas</span>` : ''}` : '';
         if (!r.registros.length) { tabla.innerHTML = '<div class="suave p-6">No hay pagos con esos filtros.</div>'; $('#pag', cont).innerHTML = ''; return; }
-        tabla.innerHTML = `<table class="tabla"><thead><tr>${lista.cabeceraSeleccion}${lista.encabezado('numero', 'N°')}${lista.encabezado('fecha', 'Fecha')}${lista.encabezado('proveedor', 'Beneficiario')}<th class="hidden lg:table-cell">Categoría</th>
-          <th class="num">Monto</th><th class="hidden md:table-cell">Estado</th><th class="hidden md:table-cell text-right">Acciones</th></tr></thead><tbody>
+        tabla.innerHTML = `<table class="tabla"><thead><tr>${lista.cabeceraSeleccion}${lista.encabezado('numero', 'N°')}${lista.encabezado('fecha', 'Fecha')}${lista.encabezado('proveedor', 'Beneficiario')}
+          ${detalle ? '<th class="hidden lg:table-cell">Categoría</th>' : ''}
+          ${mostrarMontos ? '<th class="num">Monto</th>' : ''}<th class="hidden md:table-cell">Estado</th>
+          ${detalle ? '<th class="hidden md:table-cell text-right">Acciones</th>' : ''}</tr></thead><tbody>
           ${r.registros.map((x) => `<tr class="${x.estado === 'ANULADA' ? 'anulada' : ''}">
             ${lista.celdaSeleccion(x)}
             <td class="font-semibold">${x.numero}</td>
             <td class="whitespace-nowrap">${fmt.fecha(x.fecha)}</td>
             <td><div class="font-medium">${esc(x.beneficiario || '— sin beneficiario —')}</div>
-              <div class="suave text-xs">${esc(fmt.doc(x.tipo_doc, x.documento))}</div>
-              ${x.descripcion ? `<div class="text-xs descripcion-pago">${esc(x.descripcion)}</div>` : ''}
+              ${detalle ? `<div class="suave text-xs">${esc(fmt.doc(x.tipo_doc, x.documento))}</div>` : ''}
+              ${detalle && x.descripcion ? `<div class="text-xs descripcion-pago">${esc(x.descripcion)}</div>` : ''}
               <div class="md:hidden mt-1 flex flex-wrap items-center gap-1">${estadoOrden(x)}</div>
-              <div class="md:hidden acciones mt-1">${acciones(x)}</div></td>
-            <td class="hidden lg:table-cell">${ui.pillCategoria(x.categoria)}</td>
-            <td class="num whitespace-nowrap">${fmt.bs(x.monto)}<div class="suave text-xs">${fmt.usd(x.monto_usd)}</div></td>
+              ${detalle ? `<div class="md:hidden acciones mt-1">${acciones(x)}</div>` : ''}</td>
+            ${detalle ? `<td class="hidden lg:table-cell">${ui.pillCategoria(x.categoria)}</td>` : ''}
+            ${mostrarMontos ? `<td class="num whitespace-nowrap">${fmt.bs(x.monto)}<div class="suave text-xs">${fmt.usd(x.monto_usd)}</div></td>` : ''}
             <td class="hidden md:table-cell">${estadoOrden(x)}</td>
-            <td class="hidden md:table-cell acciones text-right whitespace-nowrap">${acciones(x)}</td></tr>`).join('')}
+            ${detalle ? `<td class="hidden md:table-cell acciones text-right whitespace-nowrap">${acciones(x)}</td>` : ''}</tr>`).join('')}
           </tbody></table>`;
-        $('#pag', cont).replaceChildren(ui.paginacion(r.total, r.pagina, r.por_pagina, (n) => aplicar({ pagina: n })));
+        $('#pag', cont).replaceChildren(ui.paginacion(r.total, r.pagina, r.por_pagina, (n) => aplicar({ pagina: n }), mostrarMontos));
         $$('[data-acc]', tabla).forEach((b) => b.addEventListener('click', () => ejecutar(b.dataset.acc, r.registros.find((x) => x.id === b.dataset.id), cargar)));
         ui.iconos();
       });
@@ -1799,8 +1851,8 @@ const Pagos = (() => {
     let h = '';
     if (App.puede('pagos.editar')) h += b('editar', x.estado_datos === 'POR_COMPLETAR' ? 'pencil-line' : 'pencil', x.estado_datos === 'POR_COMPLETAR' ? 'Completar datos' : 'Editar pago');
     if (App.puede('op.generar')) h += b('op', 'file-signature', 'Orden de pago (factura y retenciones)');
-    h += b('ver', 'printer', 'Ver e imprimir');
-    if (App.puede('oc.editar')) h += b('oc', 'clipboard-list', 'Crear orden de compra/servicio');
+    h += App.puede('op.imprimir') ? b('ver', 'printer', 'Ver e imprimir') : b('ver', 'eye', 'Ver orden');
+    if (App.puede('oc.crear')) h += b('oc', 'clipboard-list', 'Crear orden de compra/servicio');
     if (App.puede('op.anular')) h += b('anular', 'ban', 'Anular');
     return h;
   }
@@ -1833,7 +1885,8 @@ const Pagos = (() => {
   async function editarPago(id, recargar) {
     const datos = id ? await api('pagos.obtener', { id }) : { pago: { fecha: fmt.hoy() }, faltan: [] };
     const p = datos.pago;
-    const esAdmin = App.puede('admin');
+    const corregir = App.puede('pagos.corregir');
+    const detalle = App.puede('detalle.ver');
     const nuevo = !id;
     const cats = App.estado.catalogos.categorias.map((c) => c.nombre);
     const m = ui.modal({
@@ -1844,20 +1897,20 @@ const Pagos = (() => {
         ${p.referencia_banco ? `<p class="suave text-xs mb-3">Banco: ${esc(p.referencia_banco)}</p>` : ''}
         <form id="form-pago" class="grid grid-cols-1 sm:grid-cols-6 gap-3" novalidate>
           <div class="sm:col-span-2"><label class="etiqueta" for="p-fecha">Fecha del pago</label>
-            <input id="p-fecha" type="date" class="campo" value="${esc(p.fecha || '')}" ${nuevo || esAdmin ? '' : 'readonly'} required></div>
+            <input id="p-fecha" type="date" class="campo" value="${esc(p.fecha || '')}" ${nuevo || corregir ? '' : 'readonly'} required></div>
           <div class="sm:col-span-2"><label class="etiqueta" for="p-monto">Monto pagado (Bs.)</label>
-            <input id="p-monto" class="campo num" inputmode="decimal" value="${p.monto ? esc(fmt.num(p.monto)) : ''}" ${nuevo || (esAdmin && p.origen === 'MANUAL') ? '' : 'readonly'} required>
+            <input id="p-monto" class="campo num" inputmode="decimal" value="${p.monto ? esc(fmt.num(p.monto)) : ''}" ${nuevo || (corregir && p.origen === 'MANUAL') ? '' : 'readonly'} required>
             ${!nuevo && p.origen !== 'MANUAL' ? '<p class="ayuda">Viene del banco: no se modifica. Si está mal, anule el pago.</p>' : ''}</div>
           <div class="sm:col-span-2"><label class="etiqueta" for="p-numero">N° de orden</label>
-            <input id="p-numero" class="campo" inputmode="numeric" value="${esc(p.numero || '')}" ${nuevo && esAdmin ? 'placeholder="Automático"' : 'readonly'}></div>
+            <input id="p-numero" class="campo" inputmode="numeric" value="${esc(p.numero || '')}" ${nuevo ? 'placeholder="Automático"' : ''} ${nuevo && App.puede('admin') ? '' : 'readonly'}></div>
           <div class="sm:col-span-6"><label class="etiqueta" for="p-ben">Beneficiario o proveedor</label>
-            <input id="p-ben" class="campo" value="${esc(p.beneficiario || '')}" placeholder="Escriba nombre o cédula/RIF para buscar en el registro" maxlength="200"></div>
+            <input id="p-ben" class="campo" value="${esc(p.beneficiario || '')}" placeholder="${detalle ? 'Escriba nombre o cédula/RIF para buscar en el registro' : 'Escriba el nombre para buscar'}" maxlength="200"></div>
           <div class="sm:col-span-1"><label class="etiqueta" for="p-tipo">Tipo</label>
             <select id="p-tipo" class="campo">${ui.opciones(['V', 'E', 'J', 'G', 'P'], p.tipo_doc, '—')}</select></div>
           <div class="sm:col-span-2"><label class="etiqueta" for="p-doc">Cédula / RIF</label>
             <input id="p-doc" class="campo" inputmode="numeric" value="${esc(p.documento || '')}"><p id="p-doc-ayuda" class="ayuda"></p></div>
-          <div class="sm:col-span-3"><label class="etiqueta" for="p-cuenta">Cuenta bancaria del beneficiario</label>
-            <input id="p-cuenta" class="campo" inputmode="numeric" value="${esc(p.cuenta || '')}" placeholder="0102-0000-0000-0000-0000"><p id="p-cuenta-ayuda" class="ayuda"></p></div>
+          ${detalle ? `<div class="sm:col-span-3"><label class="etiqueta" for="p-cuenta">Cuenta bancaria del beneficiario</label>
+            <input id="p-cuenta" class="campo" inputmode="numeric" value="${esc(p.cuenta || '')}" placeholder="0102-0000-0000-0000-0000"><p id="p-cuenta-ayuda" class="ayuda"></p></div>` : ''}
           <div class="sm:col-span-3"><label class="etiqueta" for="p-cat">Categoría</label>
             <select id="p-cat" class="campo">${ui.opciones(cats, p.categoria, 'Seleccione…')}</select></div>
           <div class="sm:col-span-3 flex items-end"><p class="suave text-sm">${p.tasa_bcv ? `Tasa BCV ${fmt.num(p.tasa_bcv, 2)} · ${fmt.usd(p.monto_usd)}` : 'La tasa BCV se asigna según la fecha.'}</p></div>
@@ -1869,13 +1922,13 @@ const Pagos = (() => {
         <button class="btn btn-prim" id="btn-guardar">${ico('save')} Guardar</button>`
     });
     const el = m.el;
-    const revisarCuenta = ui.validarCuenta($('#p-cuenta', el), $('#p-cuenta-ayuda', el));
+    const revisarCuenta = detalle ? ui.validarCuenta($('#p-cuenta', el), $('#p-cuenta-ayuda', el)) : () => true;
     const revisarDoc = ui.validarDocumento($('#p-tipo', el), $('#p-doc', el), $('#p-doc-ayuda', el));
     const usarBeneficiario = (b) => {
       $('#p-ben', el).value = b.nombre;
-      $('#p-tipo', el).value = b.tipo_doc;
-      $('#p-doc', el).value = b.documento;
-      if (b.cuenta && (nuevo || !$('#p-cuenta', el).value)) $('#p-cuenta', el).value = b.cuenta;
+      $('#p-tipo', el).value = b.tipo_doc || '';
+      $('#p-doc', el).value = b.documento || '';
+      if (detalle && b.cuenta && (nuevo || !$('#p-cuenta', el).value)) $('#p-cuenta', el).value = b.cuenta;
       if (b.categoria_sugerida && !$('#p-cat', el).value) $('#p-cat', el).value = b.categoria_sugerida;
       revisarCuenta();
       revisarDoc();
@@ -1883,7 +1936,7 @@ const Pagos = (() => {
     };
     ui.autocompletarBeneficiario($('#p-ben', el), usarBeneficiario);
     // Si escriben primero la cédula/RIF, se buscan los demás datos en el registro.
-    $('#p-doc', el).addEventListener('blur', async () => {
+    if (detalle) $('#p-doc', el).addEventListener('blur', async () => {
       const doc = $('#p-doc', el).value.replace(/\D/g, '');
       if (doc.length < 5 || $('#p-ben', el).value.trim()) return;
       try {
@@ -1904,17 +1957,18 @@ const Pagos = (() => {
       if (!revisarCuenta()) { $('#p-cuenta', el).focus(); return; }
       const datosForm = {
         id, beneficiario: $('#p-ben', el).value, tipo_doc: $('#p-tipo', el).value, documento: $('#p-doc', el).value,
-        cuenta: $('#p-cuenta', el).value, categoria: $('#p-cat', el).value, descripcion: $('#p-desc', el).value
+        cuenta: $('#p-cuenta', el)?.value, categoria: $('#p-cat', el).value, descripcion: $('#p-desc', el).value
       };
-      if (nuevo || esAdmin) datosForm.fecha = $('#p-fecha', el).value;
-      if (nuevo || (esAdmin && p.origen === 'MANUAL')) datosForm.monto = fmt.aNumero($('#p-monto', el).value);
+      if (nuevo || corregir) datosForm.fecha = $('#p-fecha', el).value;
+      if (nuevo || (corregir && p.origen === 'MANUAL')) datosForm.monto = fmt.aNumero($('#p-monto', el).value);
       if (nuevo && $('#p-numero', el).value.trim()) datosForm.numero = Number($('#p-numero', el).value);
       const btn = ev.currentTarget;
       ui.ocupado(btn, true);
       try {
         const r = await api(nuevo ? 'pagos.crear' : 'pagos.guardar', datosForm, { escritura: true });
         m.cerrar();
-        ui.toast(r.faltan.length ? `Guardado. Aún falta: ${r.faltan.join(', ')}.` : `Pago N° ${r.pago.numero} completo. Ya puede generar la Orden de Pago.`, r.faltan.length ? 'aviso' : 'exito');
+        const pendientes = r.faltan || [];
+        ui.toast(pendientes.length ? `Guardado. Aún falta: ${pendientes.join(', ')}.` : `Pago N° ${r.pago.numero} registrado.`, pendientes.length ? 'aviso' : 'exito');
         if (r.op_desactualizada) ui.toast('Esta orden ya tenía PDF. Regenérelo para que refleje los cambios.', 'aviso', 8000);
         if (recargar) recargar();
       } catch (e) { ui.error(e); } finally { ui.ocupado(btn, false); }
@@ -2187,7 +2241,7 @@ const Pagos = (() => {
       const aviso = [v.faltan?.length && `Complete primero: ${v.faltan.join(', ')}.`, v.descuadre].filter(Boolean).join(' ');
       ui.documento({
         titulo: v.titulo, html: v.html, pdfUrl: v.pdf_url,
-        aviso: esc(aviso), permitirImprimir: !aviso,
+        aviso: esc(aviso), permitirImprimir: !aviso && App.puede('op.imprimir'),
         generarPdf: !aviso && App.puede('op.generar') ? async () => { const r = await api('op.pdf', { id }, { escritura: true }); if (recargar) recargar(); return r; } : null
       });
     } catch (e) { ui.error(e); }
@@ -2477,7 +2531,7 @@ App.registrar({ id: 'importar', titulo: 'Importar conciliación', icono: 'file-u
 ;
 /**
  * Módulo: Órdenes de Compra y Órdenes de Servicio.
- * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.2-beta
+ * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.4-beta
  * © 2026 Soluciones AFFINITY.
  */
 'use strict';
@@ -2533,6 +2587,9 @@ const Ordenes = (() => {
       direccion: p.direccion === 'asc' ? 'asc' : 'desc'
     };
     const editar = App.puede('oc.editar');
+    const detalle = App.puede('detalle.ver');
+    const mostrarMontos = detalle || App.puede('panel.ver');
+    const acciones = detalle || App.puede('oc.imprimir');
     const lista = listadoOrdenes(cont, filtros, {
       accion: editar ? 'oc.emitirLote' : '',
       titulo: 'Órdenes de Compra y de Servicio',
@@ -2544,13 +2601,14 @@ const Ordenes = (() => {
     cont.innerHTML = `
       <div class="flex flex-wrap items-center gap-2 mb-3">
         <h1 class="titulo-pagina mr-auto">Órdenes de Compra y de Servicio</h1>
-        ${editar ? `<button class="btn btn-prim" id="btn-manual">${ico('plus')} Agregar manualmente</button>` : ''}
+        ${App.puede('ordenes.exportar') ? `<button class="btn" id="btn-exportar">${ico('download')} Exportar CSV</button>` : ''}
+        ${App.puede('oc.crear') ? `<button class="btn btn-prim" id="btn-manual">${ico('plus')} Agregar manualmente</button>` : ''}
       </div>
       <div class="tarjeta p-3 mb-3 flex flex-wrap gap-2 items-center">
         <select id="f-tipo" class="campo" style="width:auto" aria-label="Tipo">${ui.opciones([{ valor: 'COMPRA', texto: 'Compras' }, { valor: 'SERVICIO', texto: 'Servicios' }], filtros.tipo, 'Compras y servicios')}</select>
         ${ui.selectorPeriodo(filtros.anio, filtros.mes)}
         <select id="f-estado" class="campo" style="width:auto" aria-label="Estado">${ui.opciones([{ valor: 'ACTIVA', texto: 'Activas' }, { valor: 'ANULADA', texto: 'Anuladas' }], filtros.estado, 'Todos los estados')}</select>
-        <input id="f-texto" class="campo flex-1 min-w-[200px]" placeholder="Buscar proveedor, concepto, N° de proceso…" value="${esc(filtros.texto)}" aria-label="Buscar">
+        <input id="f-texto" class="campo flex-1 min-w-[200px]" placeholder="${detalle ? 'Buscar proveedor, concepto, N° de proceso…' : 'Buscar proveedor o N° de orden…'}" value="${esc(filtros.texto)}" aria-label="Buscar">
       </div>
       ${lista.herramientas}
       <div class="tarjeta"><div id="tabla" class="tabla-env"></div><div id="pag"></div></div>`;
@@ -2570,6 +2628,18 @@ const Ordenes = (() => {
     ['#f-tipo', '#f-anio', '#f-mes', '#f-estado'].forEach((s) => $(s, cont).addEventListener('change', () => aplicar()));
     $('#f-texto', cont).addEventListener('input', demorar(() => aplicar(), 350));
     if ($('#btn-manual', cont)) $('#btn-manual', cont).addEventListener('click', async () => { const tipo = await elegirTipo(true); if (tipo) formulario({ tipo }, cargar); });
+    $('#btn-exportar', cont)?.addEventListener('click', (ev) => {
+      const boton = ev.currentTarget;
+      if (filtros.tipo) return ui.exportarOrdenes(boton, { ...filtros, tipo: filtros.tipo === 'COMPRA' ? 'OC' : 'OS' });
+      const m = ui.modal({
+        titulo: 'Exportar con los filtros actuales',
+        cuerpo: '<div class="flex gap-2"><button class="btn" data-exportar="OC">Órdenes de Compra</button><button class="btn" data-exportar="OS">Órdenes de Servicio</button></div>'
+      });
+      $$('[data-exportar]', m.el).forEach((b) => b.addEventListener('click', () => {
+        m.cerrar();
+        ui.exportarOrdenes(boton, { ...filtros, tipo: b.dataset.exportar });
+      }));
+    });
     lista.iniciar();
 
     function cargar() {
@@ -2577,7 +2647,11 @@ const Ordenes = (() => {
       return lista.consultar('oc.listar', (r) => {
         if (!r.registros.length) { tabla.innerHTML = '<div class="suave p-6">No hay órdenes con esos filtros.</div>'; $('#pag', cont).innerHTML = ''; return; }
         tabla.innerHTML = `<table class="tabla"><thead><tr>${lista.cabeceraSeleccion}${lista.encabezado('numero', 'Orden')}
-          <th>Registrada</th>${lista.encabezado('fecha', 'Fecha de la orden')}${lista.encabezado('proveedor', 'Proveedor')}<th class="hidden lg:table-cell">Concepto</th><th class="num">Total</th><th>Pagos</th><th class="text-right">Acciones</th></tr></thead><tbody>
+          <th>Registrada</th>${lista.encabezado('fecha', 'Fecha de la orden')}${lista.encabezado('proveedor', 'Proveedor')}
+          ${detalle ? '<th class="hidden lg:table-cell">Concepto</th>' : ''}
+          ${mostrarMontos ? '<th class="num">Total</th>' : ''}
+          ${detalle ? '<th>Pagos</th>' : '<th>Estado</th>'}
+          ${acciones ? '<th class="text-right">Acciones</th>' : ''}</tr></thead><tbody>
           ${r.registros.map((o) => `<tr class="${o.estado === 'ANULADA' ? 'anulada' : ''}">
             ${lista.celdaSeleccion(o)}
             <td class="whitespace-nowrap"><span class="pill ${o.tipo === 'COMPRA' ? 'pill-info' : 'pill-ok'}">${o.tipo === 'COMPRA' ? 'OC · Compra' : 'OS · Servicio'}</span> ${o.numero ? `<strong>N° ${o.numero}</strong>` : '<span class="suave text-xs">sin número</span>'}
@@ -2585,17 +2659,17 @@ const Ordenes = (() => {
               ${o.excepcion_manual ? '<div class="mt-1"><span class="pill pill-aviso">Excepción manual</span></div>' : ''}</td>
             <td class="whitespace-nowrap text-xs" title="${esc(o.registrada_por || '')}">${fmt.fechaHora(o.registrada_en)}</td>
             <td class="whitespace-nowrap">${o.fecha ? fmt.fecha(o.fecha) : '<span class="suave text-xs">en blanco</span>'}</td>
-            <td><div class="font-medium">${esc(o.beneficiario)}</div><div class="suave text-xs">${esc(fmt.doc(o.tipo_doc, o.documento))} · ${esc(o.unidad_solicitante || '')}</div></td>
-            <td class="hidden lg:table-cell text-xs" style="max-width:280px">${esc((o.concepto || '').slice(0, 120))}</td>
-            <td class="num whitespace-nowrap">${fmt.bs(o.total_final)}<div class="suave text-xs">${fmt.usd(o.monto_divisa)}</div></td>
-            <td class="text-xs">${o.pagos.length ? 'OP ' + o.pagos.join(', ') : '<span class="suave">—</span>'}</td>
-            <td class="acciones text-right whitespace-nowrap">
+            <td><div class="font-medium">${esc(o.beneficiario)}</div><div class="suave text-xs">${detalle ? esc(fmt.doc(o.tipo_doc, o.documento)) + ' · ' : ''}${esc(o.unidad_solicitante || '')}</div></td>
+            ${detalle ? `<td class="hidden lg:table-cell text-xs" style="max-width:280px">${esc((o.concepto || '').slice(0, 120))}</td>` : ''}
+            ${mostrarMontos ? `<td class="num whitespace-nowrap">${fmt.bs(o.total_final)}<div class="suave text-xs">${fmt.usd(o.monto_divisa)}</div></td>` : ''}
+            ${detalle ? `<td class="text-xs">${o.pagos?.length ? 'OP ' + o.pagos.join(', ') : '<span class="suave">—</span>'}</td>` : `<td>${o.estado === 'ANULADA' ? 'Anulada' : 'Activa'}</td>`}
+            ${acciones ? `<td class="acciones text-right whitespace-nowrap">
               ${o.estado !== 'ANULADA' && editar ? `<button class="btn btn-ico" data-acc="editar" data-id="${o.id}" title="Editar" aria-label="Editar ${esc(conNumero(o))}">${ico('pencil')}</button>` : ''}
-              <button class="btn btn-ico" data-acc="ver" data-id="${o.id}" title="Ver e imprimir" aria-label="Ver ${esc(conNumero(o))}">${ico('printer')}</button>
+              ${detalle || o.impresion_permitida ? `<button class="btn btn-ico" data-acc="ver" data-id="${o.id}" title="${App.puede('oc.imprimir') ? 'Ver e imprimir' : 'Ver orden'}" aria-label="Ver ${esc(conNumero(o))}">${ico(App.puede('oc.imprimir') ? 'printer' : 'eye')}</button>` : ''}
               ${o.estado !== 'ANULADA' && App.puede('oc.anular') ? `<button class="btn btn-ico" data-acc="anular" data-id="${o.id}" title="Anular" aria-label="Anular ${esc(conNumero(o))}">${ico('ban')}</button>` : ''}
-            </td></tr>`).join('')}</tbody></table>
-          <div class="p-3 text-sm font-semibold">Total activo en el filtro: ${fmt.bs(r.monto_total)}</div>`;
-        $('#pag', cont).replaceChildren(ui.paginacion(r.total, r.pagina, r.por_pagina, (n) => aplicar({ pagina: n })));
+            </td>` : ''}</tr>`).join('')}</tbody></table>
+          ${mostrarMontos ? `<div class="p-3 text-sm font-semibold">Total activo en el filtro: ${fmt.bs(r.monto_total)}</div>` : ''}`;
+        $('#pag', cont).replaceChildren(ui.paginacion(r.total, r.pagina, r.por_pagina, (n) => aplicar({ pagina: n }), mostrarMontos));
         $$('[data-acc]', tabla).forEach((b) => b.addEventListener('click', () => accion(b.dataset.acc, r.registros.find((o) => o.id === b.dataset.id), cargar)));
         ui.iconos();
       });
@@ -2630,7 +2704,7 @@ const Ordenes = (() => {
       if (acc === 'editar') return formulario((await api('oc.obtener', { id: o.id })).orden, recargar);
       if (acc === 'ver') {
         const v = await api('oc.vista', { id: o.id });
-        return ui.documento({ titulo: v.titulo, html: v.html, pdfUrl: v.pdf_url, generarPdf: App.puede('oc.editar') && o.estado !== 'ANULADA' ? async () => { const r = await api('oc.pdf', { id: o.id }, { escritura: true }); recargar(); return r; } : null });
+        return ui.documento({ titulo: v.titulo, html: v.html, pdfUrl: v.pdf_url, permitirImprimir: App.puede('oc.imprimir'), generarPdf: App.puede('oc.editar') && o.estado !== 'ANULADA' ? async () => { const r = await api('oc.pdf', { id: o.id }, { escritura: true }); recargar(); return r; } : null });
       }
       if (acc === 'anular') {
         const motivo = await ui.confirmar({ titulo: `Anular ${conNumero(o)}`, mensaje: 'La orden quedará anulada (no se borra).', textoBoton: 'Anular', peligro: true, pedirMotivo: true });
@@ -2748,7 +2822,9 @@ const Ordenes = (() => {
   function formulario(orden, recargar) {
     const clave = 'oc:' + (orden.id || 'nueva-' + orden.tipo + (orden.pago_id ? '-' + orden.pago_id : ''));
     const previo = borrador.leer(clave);
-    const puedeCrearBeneficiario = !orden.id && App.puede('beneficiarios.editar');
+    const detalle = App.puede('detalle.ver');
+    const puedeCrearBeneficiario = !orden.id && App.puede('beneficiarios.crear');
+    const generarAlGuardar = detalle || App.puede('oc.imprimir');
     // Registro manual desde expediente: se dejan para llenar a mano el número, las fechas, la requisición y el proceso.
     const d = Object.assign({ llenar_a_mano: !orden.id && !orden.pago_id, fecha: '', tipo_pago: 'TRANSFERENCIA', condicion: 'DE CONTADO', descuento_pct: 0, items: [{}], imputacion: [], moneda: 'BOLÍVARES (Bs)', lugar_compra: App.estado.catalogos.institucion.lugar_compra }, orden, previo || {});
     const cat = App.estado.catalogos;
@@ -2788,7 +2864,7 @@ const Ordenes = (() => {
             <div class="sm:col-span-2">
               <div class="flex flex-wrap items-center justify-between gap-1"><label class="etiqueta" for="oc-ben">Proveedor o beneficiario</label>
                 ${puedeCrearBeneficiario ? `<button type="button" class="btn btn-chico" id="oc-nuevo-beneficiario">${ico('user-plus')} Nuevo beneficiario</button>` : ''}</div>
-              <input id="oc-ben" class="campo" maxlength="200" value="${esc(d.beneficiario || '')}" placeholder="Escriba nombre o cédula/RIF para buscar…"><p id="oc-ben-estado" class="ayuda" aria-live="polite"></p>
+              <input id="oc-ben" class="campo" maxlength="200" value="${esc(d.beneficiario || '')}" placeholder="${detalle ? 'Escriba nombre o cédula/RIF para buscar…' : 'Escriba el nombre para buscar…'}"><p id="oc-ben-estado" class="ayuda" aria-live="polite"></p>
             </div>
             <div><label class="etiqueta" for="oc-tipodoc">Tipo</label><select id="oc-tipodoc" class="campo">${ui.opciones(['J', 'G', 'V', 'E', 'P'], d.tipo_doc, '—')}</select></div>
             <div><label class="etiqueta" for="oc-doc">R.I.F. / C.I.</label><input id="oc-doc" class="campo" inputmode="numeric" value="${esc(d.documento || '')}"><p id="oc-doc-ayuda" class="ayuda"></p></div>
@@ -2824,8 +2900,8 @@ const Ordenes = (() => {
             </aside>
           </div>
         </form>`,
-      pie: `<button class="btn" data-cerrar>Cerrar</button><button class="btn" id="oc-prev">${ico('eye')} Vista previa</button>
-        <button class="btn" id="oc-guardar">${ico('save')} Guardar</button><button class="btn btn-prim" id="oc-pdf">${ico('file-check')} Guardar y generar PDF</button>`
+      pie: `<button class="btn" data-cerrar>Cerrar</button>${detalle ? `<button class="btn" id="oc-prev">${ico('eye')} Vista previa</button>` : ''}
+        <button class="btn" id="oc-guardar">${ico('save')} Guardar</button>${generarAlGuardar ? `<button class="btn btn-prim" id="oc-pdf">${ico('file-check')} Guardar y generar PDF</button>` : ''}`
     });
     const el = m.el;
     desconectarUnidades = conectarUnidades(el, cat);
@@ -2949,11 +3025,13 @@ const Ordenes = (() => {
     const usarBeneficiario = (b, estado = 'Registrado en Beneficiarios.') => {
       revisionProveedor++;
       campoNombre.value = b.nombre;
-      campoTipo.value = b.tipo_doc;
-      campoDocumento.value = b.documento;
+      if (b.tipo_doc && b.documento) {
+        campoTipo.value = b.tipo_doc;
+        campoDocumento.value = b.documento;
+      }
       revisarDoc();
       totales();
-      estadoBen.textContent = estado;
+      estadoBen.textContent = b.documento || campoDocumento.value ? estado : `${estado} Indique la cédula o RIF del expediente.`;
     };
     if (botonAlta) botonAlta.addEventListener('click', () => {
       if (modalBeneficiarioAbierto) return;
@@ -2966,6 +3044,7 @@ const Ordenes = (() => {
     // Proveedor nuevo: se registra en Beneficiarios en cuanto nombre y documento están completos y el RIF/cédula es válido.
     let registradoDoc = '';
     async function revisarProveedor() {
+      if (!detalle) return;
       const datos = datosProveedor();
       const { nombre, tipo_doc: tipo, documento: doc } = datos;
       const revision = revisionProveedor;
@@ -2992,11 +3071,16 @@ const Ordenes = (() => {
       }
     }
     ui.autocompletarBeneficiario(campoNombre, (b) => {
+      if (!b.documento) {
+        campoTipo.value = '';
+        campoDocumento.value = '';
+      }
       usarBeneficiario(b);
       if (b.problemas && b.problemas.length) ui.toast(`Revise los datos de ${b.nombre}: ${b.problemas.join(' · ')}`, 'aviso', 8000);
     });
     // También se busca escribiendo la cédula/RIF: si hay un solo registrado con ese número, se completa el nombre.
     campoDocumento.addEventListener('blur', async (evento) => {
+      if (!detalle) return;
       if (botonAlta && evento.relatedTarget === botonAlta) return;
       const datos = datosProveedor();
       const revision = revisionProveedor;
@@ -3022,7 +3106,7 @@ const Ordenes = (() => {
     $$('input[name=oc-tipo]', el).forEach((r) => r.addEventListener('change', () => {
       $('h2', m.el).textContent = `Nueva ${nombreTipo(r.value).toLowerCase()} (registro manual)`;
     }));
-    $('#oc-prev', el).addEventListener('click', async (ev) => {
+    $('#oc-prev', el)?.addEventListener('click', async (ev) => {
       const error = excepcion.validar();
       if (error) { ui.toast(error, 'aviso'); return; }
       const btn = ev.currentTarget;
@@ -3051,20 +3135,21 @@ const Ordenes = (() => {
           : `${conNumero(r.orden)} registrada${generar ? ' y PDF generado en Drive' : ''}.`, 'exito', varias ? 8000 : undefined);
         if (r.beneficiario_nuevo) ui.toast(`Proveedor nuevo registrado en Beneficiarios: ${r.orden.beneficiario}.`, 'info');
         if (recargar) recargar();
+        if (!detalle && !generar) return;
         ui.documento({
           titulo: varias ? `${nombreTipo(r.orden.tipo)} · ${ordenes.length} partes` : conNumero(r.orden), html: r.html, pdfUrl: r.pdf_url || r.orden.pdf_url,
           aviso: varias ? 'Cada parte es una orden distinta (una por hoja) con su propio N° y su propio PDF.' : '',
           // Con varias partes se genera el PDF de cada una; se muestra el de la primera.
-          generarPdf: async () => {
+          generarPdf: App.puede('oc.editar') ? async () => {
             const pdfs = [];
             for (const o of ordenes) pdfs.push(await api('oc.pdf', { id: o.id }, { escritura: true }));
             return pdfs[0];
-          }
+          } : null
         });
       } catch (e) { ui.error(e); } finally { ui.ocupado(btn, false); }
     };
     $('#oc-guardar', el).addEventListener('click', (ev) => guardar(ev, false));
-    $('#oc-pdf', el).addEventListener('click', (ev) => guardar(ev, true));
+    $('#oc-pdf', el)?.addEventListener('click', (ev) => guardar(ev, true));
   }
 
   return { render };
@@ -3076,7 +3161,7 @@ App.registrar({ id: 'ordenes', titulo: 'Compras y servicios', icono: 'clipboard-
 /**
  * Módulo: Registro de beneficiarios y proveedores, con ficha de historial de pagos.
  * Los registros con errores de documento o cuenta aparecen primero para corregirlos.
- * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.1-beta
+ * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.4-beta
  * © 2026 Soluciones AFFINITY.
  */
 'use strict';
@@ -3087,22 +3172,24 @@ const Beneficiarios = (() => {
     : `<span class="pill ${/^ERROR/.test(estado) ? 'pill-peligro' : 'pill-aviso'}" title="${esc(estado)}">${esc(estado.replace(/^(ERROR|INCOMPLETO) \(|\)$/g, '').toLowerCase())}</span>`);
 
   async function render(cont, p) {
+    const detalle = App.puede('detalle.ver');
     const filtros = { texto: p.texto || '', estado: p.estado || '', pagina: 1, por_pagina: 100 };
     const editar = App.puede('beneficiarios.editar');
     cont.innerHTML = `
       <div class="flex flex-wrap items-center gap-2 mb-3"><h1 class="titulo-pagina mr-auto">Beneficiarios y proveedores</h1>
-        ${editar ? `<button class="btn" id="btn-importar">${ico('file-up')} Importar listado</button><button class="btn btn-prim" id="btn-nuevo">${ico('user-plus')} Nuevo</button>` : ''}</div>
+        ${editar ? `<button class="btn" id="btn-importar">${ico('file-up')} Importar listado</button>` : ''}
+        ${App.puede('beneficiarios.crear') ? `<button class="btn btn-prim" id="btn-nuevo">${ico('user-plus')} Nuevo</button>` : ''}</div>
       <div class="tarjeta p-3 mb-3 flex flex-wrap gap-2">
-        <input id="f-texto" class="campo flex-1 min-w-[220px]" placeholder="Buscar por nombre o cédula/RIF…" value="${esc(filtros.texto)}" aria-label="Buscar">
-        <select id="f-estado" class="campo" style="width:auto" aria-label="Estado de los datos">${ui.opciones([{ valor: 'PROBLEMA', texto: 'Con errores en documento o cuenta' }, { valor: 'VALIDO', texto: 'Datos válidos' }], filtros.estado, 'Todos')}</select>
+        <input id="f-texto" class="campo flex-1 min-w-[220px]" placeholder="${detalle ? 'Buscar por nombre o cédula/RIF…' : 'Buscar por nombre…'}" value="${esc(filtros.texto)}" aria-label="Buscar">
+        ${detalle ? `<select id="f-estado" class="campo" style="width:auto" aria-label="Estado de los datos">${ui.opciones([{ valor: 'PROBLEMA', texto: 'Con errores en documento o cuenta' }, { valor: 'VALIDO', texto: 'Datos válidos' }], filtros.estado, 'Todos')}</select>` : ''}
       </div>
       <div id="aviso-ben"></div>
       <div class="tarjeta"><div id="tabla-ben" class="tabla-env"></div><div id="pag-ben"></div></div>
-      <p class="suave text-xs mt-2">Reglas: cédula V/E de 6 a 8 dígitos · RIF J/G de 9 dígitos (con el verificador) · cuenta de 20 dígitos de un banco existente. Toque una fila para ver su historial.</p>`;
+      ${detalle ? '<p class="suave text-xs mt-2">Reglas: cédula V/E de 6 a 8 dígitos · RIF J/G de 9 dígitos (con el verificador) · cuenta de 20 dígitos de un banco existente. Toque una fila para ver su historial.</p>' : ''}`;
     const tabla = $('#tabla-ben', cont);
-    const aplicar = () => { filtros.texto = $('#f-texto', cont).value.trim(); filtros.estado = $('#f-estado', cont).value; filtros.pagina = 1; cargar(); };
+    const aplicar = () => { filtros.texto = $('#f-texto', cont).value.trim(); filtros.estado = $('#f-estado', cont)?.value || ''; filtros.pagina = 1; cargar(); };
     $('#f-texto', cont).addEventListener('input', demorar(aplicar, 400));
-    $('#f-estado', cont).addEventListener('change', aplicar);
+    $('#f-estado', cont)?.addEventListener('change', aplicar);
     if ($('#btn-nuevo', cont)) $('#btn-nuevo', cont).addEventListener('click', () => formulario({}, cargar));
     if ($('#btn-importar', cont)) $('#btn-importar', cont).addEventListener('click', () => importarListado(cargar));
 
@@ -3110,9 +3197,17 @@ const Beneficiarios = (() => {
       tabla.innerHTML = '<div class="suave p-6">Cargando…</div>';
       try {
         const r = await api('beneficiarios.listar', filtros);
-        $('#aviso-ben', cont).innerHTML = r.con_problemas && filtros.estado !== 'PROBLEMA'
+        $('#aviso-ben', cont).innerHTML = detalle && r.con_problemas && filtros.estado !== 'PROBLEMA'
           ? `<div class="alerta alerta-aviso mb-3">${ico('triangle-alert', 'inline w-4 h-4')} <strong>${r.con_problemas}</strong> beneficiario(s) con errores en la cédula/RIF o en la cuenta. Aparecen de primero en la lista. <a href="#/beneficiarios?estado=PROBLEMA">Ver solo esos</a>.</div>` : '';
         if (!r.registros.length) { tabla.innerHTML = '<div class="suave p-6">Sin resultados.</div>'; $('#pag-ben', cont).innerHTML = ''; return; }
+        $('#pag-ben', cont).replaceChildren(ui.paginacion(r.total, r.pagina, r.por_pagina,
+          (n) => { filtros.pagina = n; cargar(); }, detalle || App.puede('panel.ver')));
+        if (!detalle) {
+          tabla.innerHTML = `<table class="tabla"><thead><tr><th>Nombre o razón social</th></tr></thead><tbody>
+            ${r.registros.map((b) => `<tr><td>${esc(b.nombre)}</td></tr>`).join('')}</tbody></table>`;
+          ui.iconos();
+          return;
+        }
         tabla.innerHTML = `<table class="tabla"><thead><tr><th>Documento</th><th>Nombre o razón social</th><th>Cuenta</th><th>Revisión</th>${editar ? '<th></th>' : ''}</tr></thead><tbody>
           ${r.registros.map((b) => `<tr class="${b.problemas.length ? 'fila-problema' : ''} cursor-pointer" data-ver="${b.id}" tabindex="0" aria-label="Ver historial de ${esc(b.nombre)}">
             <td class="whitespace-nowrap">${esc(fmt.doc(b.tipo_doc, b.documento))}${b.estado_documento !== 'VÁLIDO' ? `<div>${pillEstado(b.estado_documento)}</div>` : ''}</td>
@@ -3121,7 +3216,6 @@ const Beneficiarios = (() => {
             <td>${b.problemas.length ? `<span class="pill pill-peligro">${ico('triangle-alert', 'w-3 h-3')} ${b.problemas.length === 1 ? '1 error' : b.problemas.length + ' errores'}</span>` : '<span class="pill pill-ok">Correcto</span>'}</td>
             ${editar ? `<td class="text-right"><button class="btn btn-ico" data-id="${b.id}" aria-label="Editar ${esc(b.nombre)}">${ico('pencil')}</button></td>` : ''}</tr>`).join('')}
           </tbody></table>`;
-        $('#pag-ben', cont).replaceChildren(ui.paginacion(r.total, r.pagina, r.por_pagina, (n) => { filtros.pagina = n; cargar(); }));
         $$('[data-id]', tabla).forEach((b) => b.addEventListener('click', (ev) => { ev.stopPropagation(); formulario(r.registros.find((x) => x.id === b.dataset.id), cargar); }));
         $$('[data-ver]', tabla).forEach((fila) => {
           const abrir = () => ficha(fila.dataset.ver, cargar);
@@ -3251,6 +3345,8 @@ const Beneficiarios = (() => {
   }
 
   function formulario(b, recargar, { reutilizarExistente = false, alCerrar } = {}) {
+    const detalle = App.puede('detalle.ver');
+    const permiteDesactivar = App.estado.usuario.rol !== 'COORDINADOR';
     const m = ui.modal({
       titulo: b.id ? 'Editar beneficiario' : 'Nuevo beneficiario',
       cuerpo: `${reutilizarExistente ? '<p class="suave text-sm mb-3">El beneficiario se guarda al pulsar Guardar, aunque la orden siga sin guardar.</p>' : ''}
@@ -3258,36 +3354,41 @@ const Beneficiarios = (() => {
         <div><label class="etiqueta" for="b-tipo">Tipo</label><select id="b-tipo" class="campo">${ui.opciones(['V', 'E', 'J', 'G', 'P'], b.tipo_doc, '—')}</select></div>
         <div class="sm:col-span-3"><label class="etiqueta" for="b-doc">Cédula / RIF (solo números)</label><input id="b-doc" class="campo" inputmode="numeric" value="${esc(b.documento || '')}"><p class="ayuda" id="b-doc-ayuda"></p></div>
         <div class="sm:col-span-4"><label class="etiqueta" for="b-nom">Nombre o razón social</label><input id="b-nom" class="campo" maxlength="200" value="${esc(b.nombre || '')}"></div>
-        <div class="sm:col-span-4"><label class="etiqueta" for="b-cta">Cuenta bancaria</label><input id="b-cta" class="campo" inputmode="numeric" value="${esc(b.cuenta || '')}"><p class="ayuda" id="b-cta-ayuda"></p></div>
+        ${detalle ? `<div class="sm:col-span-4"><label class="etiqueta" for="b-cta">Cuenta bancaria</label><input id="b-cta" class="campo" inputmode="numeric" value="${esc(b.cuenta || '')}"><p class="ayuda" id="b-cta-ayuda"></p></div>
         <div class="sm:col-span-2"><label class="etiqueta" for="b-tel">Teléfono</label><input id="b-tel" class="campo" type="tel" value="${esc(b.telefono || '')}"></div>
         <div class="sm:col-span-2"><label class="etiqueta" for="b-mail">Correo</label><input id="b-mail" class="campo" type="email" value="${esc(b.correo || '')}"></div>
-        <div class="sm:col-span-4"><label class="etiqueta" for="b-notas">Notas</label><textarea id="b-notas" class="campo" maxlength="500">${esc(b.notas || '')}</textarea></div>
-        ${b.id ? `<label class="check sm:col-span-4"><input type="checkbox" id="b-activo" ${b.activo !== false ? 'checked' : ''}><span>Activo (desmarque para ocultarlo de las búsquedas; no se borra)</span></label>` : ''}
+        <div class="sm:col-span-4"><label class="etiqueta" for="b-notas">Notas</label><textarea id="b-notas" class="campo" maxlength="500">${esc(b.notas || '')}</textarea></div>` : ''}
+        ${b.id && permiteDesactivar ? `<label class="check sm:col-span-4"><input type="checkbox" id="b-activo" ${b.activo !== false ? 'checked' : ''}><span>Activo (desmarque para ocultarlo de las búsquedas; no se borra)</span></label>` : ''}
       </form>`,
       pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn btn-prim" id="b-guardar">Guardar</button>',
       alCerrar
     });
     const el = m.el;
-    const cuentaOk = ui.validarCuenta($('#b-cta', el), $('#b-cta-ayuda', el));
+    const cuentaOk = detalle ? ui.validarCuenta($('#b-cta', el), $('#b-cta-ayuda', el)) : () => true;
     const docOk = ui.validarDocumento($('#b-tipo', el), $('#b-doc', el), $('#b-doc-ayuda', el));
     $('#b-guardar', el).addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
       ui.ocupado(btn, true);
       try {
         if (!docOk() || !cuentaOk()) {
-          const seguir = await ui.confirmar({ titulo: 'Datos con errores', mensaje: 'La cédula/RIF o la cuenta no cumplen las reglas. Se guardará marcado como "con errores" y aparecerá de primero en la lista hasta corregirlo. ¿Guardar así?', textoBoton: 'Guardar con errores' });
+          const seguir = await ui.confirmar({
+            titulo: 'Datos con errores',
+            mensaje: detalle ? 'La cédula/RIF o la cuenta no cumplen las reglas. El registro quedará marcado para revisión.' : 'La cédula o RIF no cumple las reglas. El registro quedará marcado para revisión.',
+            textoBoton: 'Guardar con errores'
+          });
           if (!seguir || !el.isConnected) return;
         }
-        const r = await api('beneficiarios.guardar', {
+        const datos = {
           id: b.id, tipo_doc: $('#b-tipo', el).value, documento: $('#b-doc', el).value, nombre: $('#b-nom', el).value,
-          cuenta: $('#b-cta', el).value, telefono: $('#b-tel', el).value, correo: $('#b-mail', el).value, notas: $('#b-notas', el).value,
-          activo: $('#b-activo', el) ? $('#b-activo', el).checked : true,
+          cuenta: $('#b-cta', el)?.value, telefono: $('#b-tel', el)?.value, correo: $('#b-mail', el)?.value, notas: $('#b-notas', el)?.value,
+          activo: $('#b-activo', el)?.checked,
           reutilizar_existente: reutilizarExistente || undefined
-        }, { escritura: true });
+        };
+        const r = await api('beneficiarios.guardar', datos, { escritura: true });
         m.cerrar();
         if (r.existente) ui.toast('El documento ya estaba registrado. Se usó la ficha existente.', 'info', 7000);
         else ui.toast(r.avisos && r.avisos.length ? `Guardado con errores: ${r.avisos.join(' · ')}` : 'Beneficiario guardado.', r.avisos && r.avisos.length ? 'aviso' : 'exito', 7000);
-        recargar(r);
+        recargar(detalle ? r : { ...r, tipo_doc: datos.tipo_doc, documento: datos.documento });
       } catch (e) { ui.error(e); } finally { ui.ocupado(btn, false); }
     });
   }
@@ -3300,7 +3401,7 @@ App.registrar({ id: 'beneficiarios', titulo: 'Beneficiarios', icono: 'users', pe
 ;
 /**
  * Módulo: Tasa oficial BCV (consulta, sincronización, carga manual e histórico).
- * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.0.0-beta
+ * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.4-beta
  * © 2026 Soluciones AFFINITY.
  */
 'use strict';
@@ -3411,25 +3512,30 @@ const Tasas = (() => {
   return { render };
 })();
 
-App.registrar({ id: 'tasas', titulo: 'Tasa BCV', icono: 'trending-up', permiso: 'ver', render: Tasas.render });
+App.registrar({ id: 'tasas', titulo: 'Tasa BCV', icono: 'trending-up', permiso: 'tasas.ver', render: Tasas.render });
 
 ;
 /**
  * Módulo: Administración (estado, configuración, usuarios, auditoría y migración).
- * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.3-beta
+ * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.4-beta
  * © 2026 Soluciones AFFINITY.
  */
 'use strict';
 
 const Admin = (() => {
-  const ROLES = { SUPERADMIN: 'Super Admin', ADMINISTRACION: 'Administración', TESORERIA: 'Tesorería', COMPRAS: 'Compras', CONSULTA: 'Consulta' };
-  const PESTANAS = [['sistema', 'Sistema'], ['entorno', 'Entorno de pruebas'], ['config', 'Configuración'], ['usuarios', 'Usuarios'], ['auditoria', 'Auditoría'], ['migracion', 'Migración']];
+  const ROLES = { SUPERADMIN: 'Superadmin', DIRECTOR: 'Director', COORDINADOR: 'Coordinador', APOYO: 'Apoyo', AUDITOR: 'Auditor' };
+  const PESTANAS = [
+    ['sistema', 'Sistema', 'admin'], ['entorno', 'Entorno de pruebas', 'admin'],
+    ['config', 'Configuración', 'configuracion.ver'], ['usuarios', 'Usuarios', 'admin'],
+    ['auditoria', 'Auditoría', 'auditoria.ver'], ['migracion', 'Migración', 'admin']
+  ];
   const ESTADOS_ACCESO = { GOOGLE: 'Google', PENDIENTE: 'Primer ingreso pendiente', ACTIVO: 'Usuario y contraseña', RESTABLECER: 'Restablecimiento pendiente' };
 
   async function render(cont, p) {
-    const actual = PESTANAS.some(([k]) => k === p.tab) ? p.tab : 'sistema';
+    const visibles = PESTANAS.filter(([, , permiso]) => App.puede(permiso));
+    const actual = visibles.some(([k]) => k === p.tab) ? p.tab : visibles[0][0];
     cont.innerHTML = `<h1 class="titulo-pagina mb-3">Administración</h1>
-      <div class="pestanas mb-4" role="tablist">${PESTANAS.map(([k, t]) => `<a class="pestana" role="tab" aria-selected="${k === actual}" href="#/admin?tab=${k}" style="text-decoration:none">${t}</a>`).join('')}</div>
+      <div class="pestanas mb-4" role="tablist">${visibles.map(([k, t]) => `<a class="pestana" role="tab" aria-selected="${k === actual}" href="#/admin?tab=${k}" style="text-decoration:none">${t}</a>`).join('')}</div>
       <div id="panel-admin"></div>`;
     const panel = $('#panel-admin', cont);
     await ({ sistema, entorno, config: configuracion, usuarios, auditoria, migracion })[actual](panel);
@@ -3537,19 +3643,22 @@ const Admin = (() => {
   /* ---------- Configuración ---------- */
   async function configuracion(panel) {
     const lista = await api('admin.config');
+    const editable = App.puede('admin');
     const valor = (k) => (lista.find((c) => c.clave === k) || {}).valor;
     let revisionUnidades = lista.find((c) => c.clave === 'unidades')?.revision_unidades;
     const seccion = (clave, titulo, cuerpo, ayuda) => `<form class="tarjeta p-4" data-clave="${clave}" novalidate>
-      <h2 class="font-semibold mb-1">${titulo}</h2>${ayuda ? `<p class="suave text-sm mb-3">${ayuda}</p>` : '<div class="mb-2"></div>'}${cuerpo}
-      <div class="mt-3 text-right"><button class="btn btn-prim btn-chico" type="submit">Guardar</button></div></form>`;
+      <h2 class="font-semibold mb-1">${titulo}</h2>${ayuda ? `<p class="suave text-sm mb-3">${ayuda}</p>` : '<div class="mb-2"></div>'}
+      <fieldset ${editable ? '' : 'disabled'}>${cuerpo}</fieldset>
+      ${editable ? '<div class="mt-3 text-right"><button class="btn btn-prim btn-chico" type="submit">Guardar</button></div>' : ''}</form>`;
     const inst = valor('institucion');
     const deb = valor('cuenta_debito');
+    const correoSolicitudes = valor('correo_solicitudes');
     const cor = valor('correlativos');
     const campo = (id, et, v, extra = '') => `<div><label class="etiqueta" for="${id}">${et}</label><input id="${id}" class="campo" value="${esc(v === null || v === undefined ? '' : v)}" ${extra}></div>`;
-    panel.innerHTML = `<div class="alerta alerta-info mb-3">Los porcentajes de retención, la alícuota de IVA y los firmantes dependen de normas y decisiones de Administración, Hacienda y Despacho: valide cada cambio con el área responsable.</div>
+    panel.innerHTML = `<div class="alerta alerta-info mb-3">${editable ? 'Los porcentajes de retención, la alícuota de IVA y los firmantes dependen de normas y decisiones de Administración, Hacienda y Despacho: valide cada cambio con el área responsable.' : 'Puede consultar la configuración en modo de solo lectura.'}</div>
       <div class="grid grid-cols-1 xl:grid-cols-2 gap-3">
       ${seccion('correlativos', 'Próximos números', `<div class="grid grid-cols-3 gap-3">${campo('cor-op', 'Orden de pago', cor.op, 'inputmode="numeric"')}${campo('cor-oc', 'Orden de compra', cor.oc, 'inputmode="numeric"')}${campo('cor-os', 'Orden de servicio', cor.os, 'inputmode="numeric"')}</div>`, 'No pueden ser menores o iguales al último número ya usado.')}
-      ${seccion('cuenta_debito', 'Cuenta de débito de la Alcaldía', `<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">${campo('deb-tipo', 'Tipo de pago', deb.tipo_pago)}${campo('deb-banco', 'Banco', deb.banco)}${campo('deb-num', 'Número de cuenta', deb.numero, 'inputmode="numeric"')}</div>`)}
+      ${deb ? seccion('cuenta_debito', 'Cuenta de débito de la Alcaldía', `<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">${campo('deb-tipo', 'Tipo de pago', deb.tipo_pago)}${campo('deb-banco', 'Banco', deb.banco)}${editable ? campo('deb-num', 'Número de cuenta', deb.numero, 'inputmode="numeric"') : ''}</div>`) : ''}
       ${seccion('firmas_op', 'Firmantes de la Orden de Pago', valor('firmas_op').map((f, i) => `<div class="grid grid-cols-2 gap-2 mb-2">${campo(`fop-c${i}`, `Cargo ${i + 1}`, f.cargo)}${campo(`fop-n${i}`, 'Nombre', f.nombre)}</div>`).join(''))}
       ${seccion('firmas_oc', 'Casillas de firma de Orden de Compra/Servicio', `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${valor('firmas_oc').map((f, i) => campo(`foc-${i}`, `Casilla ${i + 1}`, f)).join('')}</div>`)}
       ${seccion('retenciones', 'Retenciones fiscales', `<div class="tabla-env"><table class="tabla"><thead><tr><th>Nombre en la orden</th><th>%</th><th>Se calcula sobre</th></tr></thead><tbody>
@@ -3559,14 +3668,15 @@ const Admin = (() => {
         </tbody></table></div>`, 'El orden de las filas es el de la plantilla impresa.')}
       ${seccion('iva_pct', 'IVA', `<div class="w-40">${campo('iva', 'Alícuota (%)', valor('iva_pct'), 'inputmode="decimal"')}</div>`)}
       ${seccion('categorias', 'Categorías de pago', `<div id="cats" class="space-y-2">${valor('categorias').map((c, i) => `<div class="flex gap-2"><input type="color" id="cat-c${i}" value="${esc(c.color)}" aria-label="Color" style="width:44px;height:36px"><input class="campo" id="cat-n${i}" value="${esc(c.nombre)}" aria-label="Categoría ${i + 1}"></div>`).join('')}</div>
-        <button type="button" class="btn btn-chico mt-2" id="cat-mas">${ico('plus')} Agregar</button>`, 'No se pueden eliminar categorías que ya tienen pagos.')}
+        ${editable ? `<button type="button" class="btn btn-chico mt-2" id="cat-mas">${ico('plus')} Agregar</button>` : ''}`, 'No se pueden eliminar categorías que ya tienen pagos.')}
       ${seccion('unidades', 'Unidades solicitantes', `<textarea id="unidades" class="campo" style="min-height:160px" aria-label="Unidades, una por línea">${esc(valor('unidades').join('\n'))}</textarea>`, 'Una por línea.')}
       ${seccion('institucion', 'Datos del membrete', `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${['pais', 'estado', 'nombre', 'rif', 'ciudad', 'lugar_compra', 'pie', 'telefono'].map((k) => campo(`inst-${k}`, k.replace('_', ' '), inst[k])).join('')}</div>`)}
       ${seccion('beneficiario_nomina', 'Nombre para movimientos de nómina', campo('nomina', 'Beneficiario', valor('beneficiario_nomina')))}
       ${seccion('tolerancia_diferencia', 'Tolerancia de diferencia en la OP', `<div class="w-40">${campo('tol', 'Bs.', valor('tolerancia_diferencia'), 'inputmode="decimal"')}</div>`, 'Diferencia máxima entre lo pagado y el neto calculado. Si la supera, la orden solo puede guardarse como borrador.')}
-      ${seccion('correo_solicitudes', 'Correo para solicitudes de acceso', `<div class="max-w-sm">${campo('correo-sol', 'Correo', valor('correo_solicitudes') || '', 'type="email" placeholder="Vacío: la cuenta dueña del sistema"')}</div>`, 'Recibe un aviso cuando alguien sin acceso intenta entrar (máximo uno por persona cada 24 horas).')}
+      ${editable || correoSolicitudes !== undefined ? seccion('correo_solicitudes', 'Correo para solicitudes de acceso', `<div class="max-w-sm">${campo('correo-sol', 'Correo', correoSolicitudes || '', 'type="email" placeholder="Vacío: la cuenta dueña del sistema"')}</div>`, 'Recibe un aviso cuando alguien sin acceso intenta entrar (máximo uno por persona cada 24 horas).') : ''}
       ${seccion('umbral_fondo_negro', 'Fondo Negro Primero', `<div class="w-48">${campo('umbral-fn', 'Total de factura mayor a (Bs.)', valor('umbral_fondo_negro') || 100000, 'inputmode="decimal"')}</div>`, 'Se aplica automáticamente (3% del total) cuando el total de la factura supera este monto.')}
       </div>`;
+    if (!editable) return;
     let nCats = valor('categorias').length;
     $('#cat-mas').addEventListener('click', () => {
       $('#cats').insertAdjacentHTML('beforeend', `<div class="flex gap-2"><input type="color" id="cat-c${nCats}" value="#e2e8f0" aria-label="Color" style="width:44px;height:36px"><input class="campo" id="cat-n${nCats}" aria-label="Categoría nueva"></div>`);
@@ -3629,6 +3739,12 @@ const Admin = (() => {
     return email.endsWith('@usuarios.erpguanipa.invalid') ? '' : email;
   }
 
+  function opcionesRol(u = {}) {
+    const roles = Object.entries(ROLES).map(([valor, texto]) => ({ valor, texto }));
+    if (u.rol_pendiente) roles.unshift({ valor: u.rol, texto: `Pendiente de asignar · ${u.rol_nombre}` });
+    return ui.opciones(roles, u.rol || '', u.rol ? '' : 'Seleccione un rol');
+  }
+
   function mostrarClaveTemporal(datos, alCerrar) {
     const m = ui.modal({
       titulo: 'Clave temporal de acceso',
@@ -3665,7 +3781,7 @@ const Admin = (() => {
             ${x.error_notificacion ? `<p class="text-xs mb-2" style="color:var(--aviso)">El correo de aviso no se pudo enviar: ${esc(x.error_notificacion)}</p>` : ''}
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
               <div><label class="etiqueta" for="s-nom-${x.id}">Nombre</label><input id="s-nom-${x.id}" class="campo" value="${esc(x.nombre || '')}"></div>
-              <div><label class="etiqueta" for="s-rol-${x.id}">Rol</label><select id="s-rol-${x.id}" class="campo">${ui.opciones(Object.keys(ROLES).map((k) => ({ valor: k, texto: ROLES[k] })), 'CONSULTA')}</select></div>
+              <div><label class="etiqueta" for="s-rol-${x.id}">Rol</label><select id="s-rol-${x.id}" class="campo">${opcionesRol()}</select></div>
               <div><label class="etiqueta" for="s-dir-${x.id}">Dirección</label><input id="s-dir-${x.id}" class="campo" list="dirs-sol"></div>
             </div>
             <div class="flex flex-wrap gap-2 mt-2"><button class="btn btn-prim btn-chico" data-aprobar="${x.id}">${ico('user-check')} Aprobar</button>
@@ -3674,23 +3790,26 @@ const Admin = (() => {
           : '<p class="suave text-sm">No hay solicitudes pendientes.</p>'}
         ${resueltas.length ? `<details class="mt-3"><summary class="text-sm cursor-pointer">Últimas resueltas</summary><ul class="text-xs mt-2 space-y-1">${resueltas.map((x) => `<li>${esc(x.email)} · ${x.estado === 'APROBADA' ? `aprobada (${esc(ROLES[x.rol_asignado] || x.rol_asignado)})` : `rechazada: ${esc(x.motivo)}`} · ${fmt.fechaHora(x.resuelto_en)}</li>`).join('')}</ul></details>` : ''}
       </div>
-      <div class="flex mb-3"><p class="suave text-sm mr-auto">Solo las cuentas registradas aquí pueden entrar. Los usuarios no se borran: se desactivan.</p>
+      <div class="flex mb-3"><p class="suave text-sm mr-auto">Al desactivar una cuenta o retirar su acceso por Google, la ficha y su historial se conservan.</p>
       <button class="btn btn-prim" id="u-nuevo">${ico('user-plus')} Nuevo usuario</button></div>
       <div class="tarjeta tabla-env"><table class="tabla"><thead><tr><th>Nombre y apellido</th><th>Usuario</th><th>Correo de Google</th><th>Rol</th><th>Dirección</th><th>Último acceso</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
       ${lista.map((u) => `<tr><td class="font-medium">${esc(nombreCompleto(u))}</td>
         <td>${esc(u.login_usuario || '—')}<div class="suave text-xs">${esc(ESTADOS_ACCESO[u.acceso_local] || '')}</div></td>
-        <td>${esc(correoAnterior(u) || '—')}</td><td>${esc(u.rol_nombre)}</td><td class="text-xs">${esc(u.direccion)}</td>
+        <td>${esc(correoAnterior(u) || '—')}${u.google_retirado ? '<div class="suave text-xs">Acceso por Google retirado</div>' : ''}</td>
+        <td>${esc(u.rol_nombre)}${u.rol_pendiente ? '<div class="suave text-xs">Pendiente de asignar</div>' : ''}</td><td class="text-xs">${esc(u.direccion)}</td>
         <td class="text-xs">${fmt.fechaHora(u.ultimo_acceso) || '—'}</td><td>${u.activo ? '<span class="pill pill-ok">Activo</span>' : '<span class="pill pill-neutro">Inactivo</span>'}</td>
         <td class="whitespace-nowrap"><button type="button" class="btn btn-ico" data-id="${esc(u.id)}" aria-label="Editar ${esc(nombreCompleto(u))}">${ico('pencil')}</button>
           ${u.activo && u.login_usuario ? `<button type="button" class="btn btn-chico" data-clave-temporal="${esc(u.id)}">${u.acceso_local === 'GOOGLE' ? 'Generar clave temporal' : 'Restablecer acceso'}</button>` : ''}
-          ${u.activo && u.acceso_local === 'ACTIVO' ? `<button type="button" class="btn btn-chico" data-cerrar-sesiones="${esc(u.id)}">Cerrar sesiones</button>` : ''}</td></tr>`).join('')}
+          ${u.activo && u.acceso_local === 'ACTIVO' ? `<button type="button" class="btn btn-chico" data-cerrar-sesiones="${esc(u.id)}">Cerrar sesiones</button>` : ''}
+          ${correoAnterior(u) && !u.google_retirado && u.email !== App.estado.usuario.email ? `<button type="button" class="btn btn-chico" data-retirar-google="${esc(u.id)}">Retirar acceso por Google</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div>
-      <div class="tarjeta p-4 mt-3 text-sm"><h2 class="font-semibold mb-1">Qué puede hacer cada rol</p>
+      <div class="tarjeta p-4 mt-3 text-sm"><h2 class="font-semibold mb-1">Qué puede hacer cada rol</h2>
         <ul class="list-disc pl-5 space-y-1">
-          <li><strong>Super Admin:</strong> todo, incluida configuración, usuarios, reactivar órdenes y corregir fecha/monto de pagos.</li>
-          <li><strong>Tesorería y Administración:</strong> importar conciliaciones, completar pagos, generar y anular órdenes de pago, beneficiarios y tasas.</li>
-          <li><strong>Compras:</strong> ver, crear e imprimir órdenes de compra y servicio; editar beneficiarios (sin órdenes de pago, ni conciliaciones, ni anular órdenes, y si edita órdenes, que queden respaldadas las versiones anteriores).</li>
-          <li><strong>Consulta:</strong> ver e imprimir.</li></li></ul></div>`;
+          <li><strong>Superadmin:</strong> administra cuentas, roles, restablecimientos, sesiones y configuración.</li>
+          <li><strong>Director:</strong> consulta registros, tableros, totales e historial de cambios. Puede exportar información.</li>
+          <li><strong>Coordinador:</strong> crea, edita y anula registros. Puede añadir unidades solicitantes.</li>
+          <li><strong>Apoyo:</strong> crea registros e imprime órdenes de compra y servicio emitidas. Su vista excluye tableros, totales y datos sensibles.</li>
+          <li><strong>Auditor:</strong> consulta el resumen de la operación y sus tableros.</li></ul></div>`;
     const abrir = (u) => {
       const m = ui.modal({
         titulo: u.id ? 'Editar usuario' : 'Nuevo usuario',
@@ -3701,12 +3820,17 @@ const Admin = (() => {
           <div><label class="etiqueta" for="u-apellido">Apellido</label><input id="u-apellido" class="campo" maxlength="100" value="${esc(u.apellido || '')}"></div>
           <div><label class="etiqueta" for="u-login">Nombre de usuario</label><input id="u-login" class="campo" maxlength="40" autocomplete="off" autocapitalize="none" value="${esc(u.login_usuario || '')}">
             <p class="suave text-xs mt-1">Letras sin acento, números, punto, guion o guion bajo.</p></div>
-          <div><label class="etiqueta" for="u-rol">Rol</label><select id="u-rol" class="campo">${ui.opciones(Object.keys(ROLES).map((k) => ({ valor: k, texto: ROLES[k] })), u.rol || 'CONSULTA')}</select></div>
+          <div><label class="etiqueta" for="u-rol">Rol</label><select id="u-rol" class="campo">${opcionesRol(u)}</select></div>
           <div class="sm:col-span-2"><label class="etiqueta" for="u-dir">Dirección</label><input id="u-dir" class="campo" list="dirs" value="${esc(u.direccion || '')}"><datalist id="dirs">${App.estado.catalogos.unidades.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></div>
           <label class="check sm:col-span-2"><input type="checkbox" id="u-activo" ${u.activo !== false ? 'checked' : ''}><span>Activo</span></label></div>`,
         pie: '<button class="btn" data-cerrar>Cancelar</button><button class="btn btn-prim" id="u-ok">Guardar</button>'
       });
       $('#u-ok', m.el).addEventListener('click', async (ev) => {
+        const rol = $('#u-rol', m.el);
+        if (!rol.value) {
+          rol.focus();
+          return ui.toast('Seleccione un rol para la cuenta.', 'error');
+        }
         const btn = ev.currentTarget;
         ui.ocupado(btn, true);
         try {
@@ -3716,7 +3840,7 @@ const Admin = (() => {
             nombre: $('#u-nombre', m.el).value,
             apellido: $('#u-apellido', m.el).value,
             login_usuario: $('#u-login', m.el).value,
-            rol: $('#u-rol', m.el).value,
+            rol: rol.value,
             direccion: $('#u-dir', m.el).value,
             activo: $('#u-activo', m.el).checked
           }, { escritura: true });
@@ -3729,6 +3853,10 @@ const Admin = (() => {
       const id = b.dataset.aprobar;
       const sol = pendientes.find((x) => x.id === id);
       const rol = $(`#s-rol-${id}`, panel).value;
+      if (!rol) {
+        $(`#s-rol-${id}`, panel).focus();
+        return ui.toast('Seleccione un rol para aprobar la solicitud.', 'error');
+      }
       const ok = await ui.confirmar({ titulo: 'Aprobar acceso', mensaje: `${esc(sol.email)} podrá entrar con el rol <strong>${esc(ROLES[rol])}</strong>.`, textoBoton: 'Aprobar' });
       if (!ok) return;
       try {
@@ -3781,6 +3909,24 @@ const Admin = (() => {
         const r = await api('admin.cerrarSesiones', { id: u.id }, { escritura: true, sinReintentos: true });
         ui.toast(r.cerradas ? 'Sesiones cerradas.' : 'La cuenta no tenía sesiones abiertas.', 'exito');
       } catch (e) { ui.error(e); } finally { ui.ocupado(b, false); }
+    }));
+    $$('[data-retirar-google]', panel).forEach((boton) => boton.addEventListener('click', async () => {
+      const usuario = lista.find((fila) => fila.id === boton.dataset.retirarGoogle);
+      const consecuencia = usuario.local_activado
+        ? 'Podrá seguir entrando con su usuario y contraseña si su ficha está activa.'
+        : 'La ficha quedará desactivada porque todavía no tiene una contraseña definitiva.';
+      ui.ocupado(boton, true);
+      try {
+        const confirmar = await ui.confirmar({
+          titulo: 'Retirar acceso por Google',
+          mensaje: `Se retirará el inicio por Google de <strong>${esc(nombreCompleto(usuario) || correoAnterior(usuario))}</strong>. ${consecuencia} Su historial se conserva.`,
+          textoBoton: 'Retirar acceso', peligro: true
+        });
+        if (!confirmar) return;
+        await api('admin.retirarGoogle', { id: usuario.id }, { escritura: true });
+        ui.toast('Acceso por Google retirado.', 'exito');
+        App.navegar();
+      } catch (e) { ui.error(e); } finally { ui.ocupado(boton, false); }
     }));
   }
 
@@ -3839,7 +3985,7 @@ const Admin = (() => {
   return { render };
 })();
 
-App.registrar({ id: 'admin', titulo: 'Administración', icono: 'settings', permiso: 'admin', render: Admin.render });
+App.registrar({ id: 'admin', titulo: 'Administración', icono: 'settings', permiso: 'configuracion.ver', render: Admin.render });
 
 </script>
   <script>document.addEventListener('DOMContentLoaded', function () { App.iniciar(); });</script>

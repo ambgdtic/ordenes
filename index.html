@@ -197,7 +197,7 @@ window.CONFIG = { API_URL: 'https://script.google.com/macros/s/AKfycbxigx2eZgRXu
 /**
  * Módulo: Núcleo de la interfaz (sesión, API, enrutador, componentes).
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.0.12-beta
+ * Versión: 1.1.0-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 'use strict';
@@ -365,18 +365,26 @@ const ui = {
   },
 
   /** Muestra un documento imprimible (HTML del servidor) con acciones. */
-  documento({ titulo, html, pdfUrl, generarPdf, aviso }) {
+  documento({ titulo, html, pdfUrl, generarPdf, aviso, imprimirAlAbrir = false, permitirImprimir = true }) {
     const m = ui.modal({
       titulo: esc(titulo), tamano: 'grande',
       cuerpo: `${aviso ? `<div class="alerta alerta-aviso mb-3">${aviso}</div>` : ''}<iframe class="visor" title="${esc(titulo)}"></iframe>`,
-      pie: `<span class="suave mr-auto text-xs">Tamaño carta. En la ventana de impresión elija márgenes "Predeterminados" y active "Gráficos de fondo".</span>
+      pie: `<span class="suave mr-auto text-xs">${permitirImprimir ? 'Tamaño carta. En la ventana de impresión elija márgenes "Predeterminados" y active "Gráficos de fondo".' : 'Vista previa del borrador.'}</span>
         ${pdfUrl ? `<a class="btn" href="${esc(pdfUrl)}" target="_blank" rel="noopener" id="lnk-pdf">${ico('file-text')} Abrir PDF en Drive</a>` : ''}
         ${generarPdf ? `<button class="btn" id="btn-gen-pdf">${ico('cloud-upload')} ${pdfUrl ? 'Regenerar' : 'Generar'} PDF en Drive</button>` : ''}
-        <button class="btn btn-prim" id="btn-imprimir">${ico('printer')} Imprimir</button>`
+        ${permitirImprimir ? `<button class="btn btn-prim" id="btn-imprimir">${ico('printer')} Imprimir</button>` : '<button class="btn" data-cerrar>Cerrar</button>'}`
     });
     const marco = $('iframe', m.el);
+    const imprimir = () => { marco.contentWindow.focus(); marco.contentWindow.print(); };
+    if (permitirImprimir) $('#btn-imprimir', m.el).addEventListener('click', imprimir);
+    if (permitirImprimir && imprimirAlAbrir) {
+      marco.addEventListener('load', function abrirImpresion() {
+        if (!marco.contentDocument.querySelector('.hoja')) return;
+        marco.removeEventListener('load', abrirImpresion);
+        imprimir();
+      });
+    }
     marco.srcdoc = html;
-    $('#btn-imprimir', m.el).addEventListener('click', () => { marco.contentWindow.focus(); marco.contentWindow.print(); });
     const btnPdf = $('#btn-gen-pdf', m.el);
     if (btnPdf) {
       btnPdf.addEventListener('click', async () => {
@@ -390,6 +398,44 @@ const ui = {
       });
     }
     return m;
+  },
+
+  async emitirLote({ accion, ids, titulo, recargar }) {
+    const emitidas = [];
+    const omitidas = [];
+    let fallo = '';
+    Cargando.iniciar(`Emitiendo ${ids.length} órdenes…`);
+    try {
+      for (let i = 0; i < ids.length; i += 10) {
+        const respuesta = await api(accion, { ids: ids.slice(i, i + 10) }, { escritura: true, silencioso: true });
+        emitidas.push(...respuesta.emitidas);
+        omitidas.push(...respuesta.omitidas);
+        Cargando.texto(`Revisadas ${emitidas.length + omitidas.length} de ${ids.length} órdenes…`);
+      }
+    } catch (error) {
+      fallo = (error.message || 'La solicitud se interrumpió.') + ' Puede volver a enviar las órdenes pendientes.';
+    } finally {
+      Cargando.terminar();
+    }
+    const aviso = [
+      fallo && `<p>${esc(fallo)}</p>`,
+      omitidas.length && `<p>Órdenes que quedaron sin emitir:</p><ul>${omitidas.map((o) =>
+        `<li><strong>${esc(o.nombre)}</strong> · ${esc(o.motivo)}</li>`).join('')}</ul>`
+    ].filter(Boolean).join('');
+    if (emitidas.length) {
+      const lector = new DOMParser();
+      const documentos = emitidas.map((o) => lector.parseFromString(o.html, 'text/html'));
+      const estilos = documentos[0].querySelector('style').textContent;
+      const hojas = documentos.map((d) => d.body.innerHTML).join('');
+      const html = `<!doctype html><html lang="es"><head><meta charset="utf-8">
+        <title>${esc(titulo)}</title><style>${estilos}
+        @media print { .hoja + .hoja { break-before: page; page-break-before: always; } }</style>
+        </head><body>${hojas}</body></html>`;
+      ui.documento({ titulo, html, aviso, imprimirAlAbrir: !aviso });
+    } else if (aviso) {
+      ui.modal({ titulo: esc(titulo), cuerpo: aviso, pie: '<button type="button" class="btn btn-prim" data-cerrar>Cerrar</button>' });
+    }
+    if (recargar) await recargar(emitidas.map((o) => o.id));
   },
 
   ocupado(boton, si) { if (!boton) return; boton.disabled = si; boton.classList.toggle('cargando', si); },
@@ -525,6 +571,196 @@ const ui = {
     });
   }
 };
+
+/* ---------- Controles de los listados y formularios de órdenes ---------- */
+function listadoOrdenes(cont, filtros, { accion, titulo, elegible, describir, aplicarOrden, cargar }) {
+  const seleccion = new Set();
+  let emitiendo = false;
+  let solicitud = 0;
+  const disponibles = () => $$('[data-seleccionar-orden]', cont);
+
+  function actualizarSeleccion() {
+    const boton = $('[data-emitir-lote]', cont);
+    if (!boton) return;
+    const elementos = disponibles();
+    const todos = $('[data-seleccionar-pagina]', cont);
+    const cantidad = elementos.filter((el) => el.checked).length;
+    if (todos) {
+      todos.checked = cantidad > 0 && cantidad === elementos.length;
+      todos.indeterminate = cantidad > 0 && cantidad < elementos.length;
+      todos.disabled = emitiendo || !elementos.length;
+    }
+    elementos.forEach((el) => { el.disabled = emitiendo; });
+    boton.disabled = emitiendo || !seleccion.size;
+    $('[data-cantidad-lote]', cont).textContent = seleccion.size ? `${seleccion.size} seleccionadas` : '';
+    $('[data-limpiar-lote]', cont).disabled = emitiendo || !seleccion.size;
+  }
+
+  return {
+    herramientas: `<div data-estado-listado class="text-sm" role="status"></div>${accion ? `
+      <div class="flex flex-wrap items-center gap-2 mb-3">
+        <button type="button" class="btn btn-prim" data-emitir-lote disabled>${ico('printer')} Emitir e imprimir seleccionadas</button>
+        <button type="button" class="btn" data-limpiar-lote disabled>Limpiar selección</button>
+        <span class="suave text-sm" data-cantidad-lote aria-live="polite"></span>
+      </div>` : ''}`,
+    encabezado(campo, titulo, clases = '') {
+      const activa = filtros.ordenar_por === campo;
+      const asc = filtros.direccion === 'asc';
+      return `<th class="${clases}"${activa ? ` aria-sort="${asc ? 'ascending' : 'descending'}"` : ''}>
+        <button type="button" class="text-left whitespace-nowrap" data-ordenar="${campo}" title="${esc(`Ordenar por ${titulo}`)}">${esc(titulo)} <span aria-hidden="true">${activa ? (asc ? '↑' : '↓') : '↕'}</span></button></th>`;
+    },
+    cabeceraSeleccion: accion ? '<th><input type="checkbox" data-seleccionar-pagina aria-label="Seleccionar las órdenes elegibles de esta página"></th>' : '',
+    celdaSeleccion(orden) {
+      if (!accion) return '';
+      return `<td>${elegible(orden) ? `<input type="checkbox" data-seleccionar-orden="${esc(orden.id)}" aria-label="Seleccionar ${esc(describir(orden))}" ${seleccion.has(String(orden.id)) ? 'checked' : ''}>` : ''}</td>`;
+    },
+    limpiar() {
+      seleccion.clear();
+      disponibles().forEach((el) => { el.checked = false; });
+      actualizarSeleccion();
+    },
+    iniciar() {
+      const limpiar = $('[data-limpiar-lote]', cont);
+      const emitir = $('[data-emitir-lote]', cont);
+      if (!emitir) return;
+      limpiar.addEventListener('click', this.limpiar);
+      emitir.addEventListener('click', async () => {
+        if (emitiendo || !seleccion.size) return;
+        emitiendo = true;
+        actualizarSeleccion();
+        try {
+          await ui.emitirLote({ accion, ids: Array.from(seleccion), titulo, recargar: (emitidas = []) => {
+            if (Array.isArray(emitidas)) emitidas.forEach((id) => seleccion.delete(String(id)));
+            return cargar();
+          } });
+        } catch (err) { ui.error(err); } finally { emitiendo = false; actualizarSeleccion(); }
+      });
+    },
+    conectar(registros) {
+      registros.filter((orden) => !elegible(orden)).forEach((orden) => seleccion.delete(String(orden.id)));
+      $$('[data-ordenar]', cont).forEach((el) => el.addEventListener('click', () => {
+        const campo = el.dataset.ordenar;
+        const direccion = filtros.ordenar_por === campo && filtros.direccion === 'asc' ? 'desc' : 'asc';
+        aplicarOrden(campo, direccion);
+      }));
+      const marcar = (el) => {
+        if (el.checked) seleccion.add(el.dataset.seleccionarOrden);
+        else seleccion.delete(el.dataset.seleccionarOrden);
+      };
+      disponibles().forEach((el) => el.addEventListener('change', () => { marcar(el); actualizarSeleccion(); }));
+      const todos = $('[data-seleccionar-pagina]', cont);
+      if (todos) todos.addEventListener('change', () => {
+        disponibles().forEach((el) => { el.checked = todos.checked; marcar(el); });
+        actualizarSeleccion();
+      });
+      actualizarSeleccion();
+    },
+    async consultar(ruta, mostrar) {
+      const estado = $('[data-estado-listado]', cont);
+      const tabla = $('#tabla', cont);
+      if (!cont.isConnected || !estado || !tabla) return;
+      const i = ++solicitud;
+      estado.textContent = 'Actualizando listado…';
+      estado.className = 'suave text-sm mb-2';
+      tabla.setAttribute('aria-busy', 'true');
+      try {
+        const r = await api(ruta, Object.assign({}, filtros), { silencioso: true });
+        if (i !== solicitud || !estado.isConnected) return;
+        estado.textContent = '';
+        estado.className = 'text-sm';
+        const foco = document.activeElement;
+        const encabezado = tabla.contains(foco) ? foco.dataset.ordenar : '';
+        mostrar(r);
+        this.conectar(r.registros);
+        if (encabezado) $(`[data-ordenar="${encabezado}"]`, tabla)?.focus({ preventScroll: true });
+      } catch (err) {
+        if (i !== solicitud || !estado.isConnected) return;
+        estado.className = 'alerta alerta-peligro mb-2';
+        estado.textContent = err.message;
+      } finally {
+        if (i === solicitud) tabla.removeAttribute('aria-busy');
+      }
+    }
+  };
+}
+
+function editorExcepcion(prefijo, campos, inicial = null) {
+  let el;
+  const etiquetas = new Map(campos);
+  const boton = () => $(`#${prefijo}-manual`, el);
+  const bloque = () => $(`#${prefijo}-manual-campos`, el);
+  const motivo = () => $(`#${prefijo}-manual-motivo`, el);
+  const monto = (origen, campo) => campo.startsWith('retenciones.') ? origen.retenciones?.[campo.slice('retenciones.'.length)] : origen[campo];
+  const importes = () => $$('[data-manual-monto]', bloque()).filter((input) => !input.disabled && input.value.trim());
+
+  return {
+    html: `<div class="mt-3">
+      <button type="button" class="btn btn-chico" id="${prefijo}-manual" aria-controls="${prefijo}-manual-campos" aria-expanded="${Boolean(inicial)}">${ico('pencil')} ${inicial ? 'Quitar excepción manual' : 'Registrar excepción'}</button>
+      <fieldset id="${prefijo}-manual-campos" class="mt-3 space-y-2" ${inicial ? '' : 'hidden'}>
+        <legend class="font-semibold">Excepción manual</legend>
+        <p class="suave text-xs">Deje en blanco los importes que deben calcularse automáticamente.</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          ${campos.map(([campo, etiqueta], i) => `<div><label class="etiqueta" for="${prefijo}-manual-${i}">${esc(etiqueta)}</label>
+            <input id="${prefijo}-manual-${i}" data-manual-monto="${esc(campo)}" class="campo num" inputmode="decimal" value="${esc(fmt.num(monto(inicial || {}, campo)))}"></div>`).join('')}
+        </div>
+        <label class="etiqueta" for="${prefijo}-manual-motivo">Motivo de la excepción</label>
+        <textarea id="${prefijo}-manual-motivo" rows="2" class="campo" maxlength="500">${esc(inicial?.motivo || '')}</textarea>
+      </fieldset>
+    </div>`,
+    conectar(raiz, alCambiar) {
+      el = raiz;
+      boton().addEventListener('click', () => {
+        const activar = bloque().hidden;
+        this.activar(activar);
+        if (activar) motivo().focus();
+        alCambiar(activar);
+      });
+    },
+    activar(activar) {
+      if (activar === !bloque().hidden) return;
+      bloque().hidden = !activar;
+      boton().setAttribute('aria-expanded', String(activar));
+      boton().innerHTML = `${ico('pencil')} ${activar ? 'Quitar excepción manual' : 'Registrar excepción'}`;
+      ui.iconos();
+    },
+    filtrarCampos(mostrar) {
+      $$('[data-manual-monto]', bloque()).forEach((input) => {
+        const visible = mostrar(input.dataset.manualMonto);
+        input.disabled = !visible;
+        input.parentElement.hidden = !visible;
+      });
+    },
+    tieneImportes() { return importes().length > 0; },
+    leer() {
+      if (bloque().hidden) return null;
+      const excepcion = { motivo: motivo().value.trim() };
+      importes().forEach((input) => {
+        const campo = input.dataset.manualMonto;
+        const valor = fmt.aNumero(input.value);
+        if (campo.startsWith('retenciones.')) {
+          excepcion.retenciones ||= {};
+          excepcion.retenciones[campo.slice('retenciones.'.length)] = valor;
+        } else excepcion[campo] = valor;
+      });
+      return excepcion;
+    },
+    validar(requiereImporte = true) {
+      const excepcion = this.leer();
+      if (!excepcion) return '';
+      const ingresados = importes();
+      const invalido = ingresados.find((input) => {
+        const v = fmt.aNumero(input.value);
+        return v === null || v < 0 || !Number.isSafeInteger(Math.round(v * 100));
+      });
+      if (invalido) return `Indique un importe válido para ${etiquetas.get(invalido.dataset.manualMonto)}.`;
+      if (requiereImporte && !ingresados.length) return 'Indique un importe manual o quite la excepción.';
+      return excepcion.motivo ? '' : 'Indique el motivo de la excepción.';
+    },
+    referencias(valores) {
+      $$('[data-manual-monto]', bloque()).forEach((input) => { input.placeholder = fmt.num(monto(valores, input.dataset.manualMonto)); });
+    }
+  };
+}
 
 /* ---------- Borradores locales (por si se va la luz o el internet) ---------- */
 const borrador = {
@@ -1014,7 +1250,7 @@ App.registrar({
 ;
 /**
  * Módulo: Pagos realizados y Órdenes de Pago.
- * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.0.12-beta
+ * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.0-beta
  * © 2026 Soluciones AFFINITY.
  */
 'use strict';
@@ -1025,23 +1261,29 @@ const Pagos = (() => {
   /** Mismo cálculo que el servidor (calcularOrdenPago) para mostrar el resultado al instante. */
   function calcularOP(entrada, retenciones, ivaPct, pagado, umbralFN) {
     const conFactura = entrada.con_factura !== false;
-    const base = conFactura ? r2(fmt.aNumero(entrada.base_imponible) || 0) : 0;
-    const iva = r2(base * Number(ivaPct) / 100);
-    const total = r2(base + iva);
-    const fondoNegro = total > (Number(umbralFN) || 100000);
-    const elegidas = entrada.retenciones.filter((c) => c !== 'FONDO_NEGRO').concat(fondoNegro ? ['FONDO_NEGRO'] : []);
+    const manual = entrada.excepcion_manual || {};
+    const normalizar = (valor) => Number.isFinite(valor) && valor >= 0 ? r2(valor) : undefined;
+    const base = conFactura ? (normalizar(manual.base_imponible) ?? r2(fmt.aNumero(entrada.base_imponible) || 0)) : 0;
+    const iva = normalizar(manual.iva) ?? r2(base * Number(ivaPct) / 100);
+    const baseMasIva = r2(base + iva);
+    const total = normalizar(manual.total_factura) ?? baseMasIva;
+    const fondoNegroAutomatico = baseMasIva >= (Number(umbralFN) || 100000);
+    const fondoNegro = entrada.fondo_negro_manual ?? fondoNegroAutomatico;
+    const elegidas = (entrada.retenciones || []).filter((c) => c !== 'FONDO_NEGRO').concat(fondoNegro ? ['FONDO_NEGRO'] : []);
     const bases = { BASE: base, IVA: iva, TOTAL: total, NINGUNA: 0 };
     const filas = retenciones.map((r) => {
-      const sel = base > 0 && elegidas.includes(r.codigo) && Number(r.porcentaje) > 0;
-      return Object.assign({}, r, { seleccionada: sel, valor_procesar: sel ? bases[r.base] : null, valor_retencion: sel ? r2(bases[r.base] * r.porcentaje / 100) : null });
+      const importe = r.codigo === 'FONDO_NEGRO' && !fondoNegro ? undefined : normalizar(manual.retenciones?.[r.codigo]);
+      const sel = base > 0 && (importe !== undefined || (elegidas.includes(r.codigo) && Number(r.porcentaje) > 0));
+      const valorProcesar = sel ? (r.codigo === 'FONDO_NEGRO' ? baseMasIva : bases[r.base] || 0) : null;
+      return Object.assign({}, r, { seleccionada: sel, valor_procesar: valorProcesar, valor_retencion: sel ? importe ?? r2(valorProcesar * r.porcentaje / 100) : null });
     });
     const totalRet = r2(filas.reduce((s, f) => s + (f.valor_retencion || 0), 0));
     const filaIva = filas.find((f) => f.codigo === 'IVA');
-    const empresa = base > 0 ? r2(total - totalRet) : null;
+    const empresa = normalizar(manual.monto_empresa) ?? (base > 0 ? r2(total - totalRet) : null);
     return {
-      conFactura, base, iva, total, filas, totalRet, empresa, fondoNegro: base > 0 && fondoNegro,
+      conFactura, base, iva, total, filas, totalRet, empresa, fondoNegro,
       restanteIva: base > 0 ? (filaIva && filaIva.seleccionada ? r2(iva - filaIva.valor_retencion) : 0) : null,
-      diferencia: base > 0 ? r2(pagado - empresa) : null
+      diferencia: empresa !== null ? r2(pagado - empresa) : null
     };
   }
 
@@ -1057,6 +1299,11 @@ const Pagos = (() => {
     return '<span class="pill pill-neutro">OP pendiente</span>';
   }
 
+  function estadoOrden(p) {
+    const excepcion = p.excepcion_manual ? ' <span class="pill pill-aviso">Excepción manual</span>' : '';
+    return estadoPill(p) + excepcion;
+  }
+
   /* ---------- Lista ---------- */
   async function render(cont, p) {
     const hoy = new Date();
@@ -1064,9 +1311,19 @@ const Pagos = (() => {
       anio: p.anio !== undefined ? p.anio : hoy.getFullYear(),
       mes: p.mes !== undefined ? p.mes : (p.anio !== undefined ? '' : hoy.getMonth() + 1),
       estado_datos: p.estado_datos || '', op: p.op || '', estado: p.estado || '', categoria: p.categoria || '',
-      texto: p.texto || '', pagina: Number(p.pagina) || 1, por_pagina: 100
+      texto: p.texto || '', pagina: Number(p.pagina) || 1, por_pagina: 100,
+      ordenar_por: ['fecha', 'proveedor', 'numero'].includes(p.ordenar_por) ? p.ordenar_por : 'numero',
+      direccion: p.direccion === 'asc' ? 'asc' : 'desc'
     };
     const cats = App.estado.catalogos.categorias.map((c) => c.nombre);
+    const lista = listadoOrdenes(cont, filtros, {
+      accion: App.puede('op.generar') ? 'op.emitirLote' : '',
+      titulo: 'Órdenes de Pago',
+      elegible: (orden) => orden.estado !== 'ANULADA' && orden.op_borrador && !orden.op_generada,
+      describir: (orden) => `Orden de Pago N° ${orden.numero}`,
+      aplicarOrden: (ordenar_por, direccion) => aplicar({ ordenar_por, direccion }),
+      cargar
+    });
     cont.innerHTML = `
       <div class="flex flex-wrap items-center gap-2 mb-3">
         <h1 class="titulo-pagina mr-auto">Pagos y Órdenes de Pago</h1>
@@ -1083,53 +1340,56 @@ const Pagos = (() => {
           <input id="f-texto" class="campo" placeholder="Buscar N°, beneficiario, cédula/RIF, descripción…" value="${esc(filtros.texto)}"></div>
       </div>
       <div id="resumen" class="flex flex-wrap gap-2 mb-3"></div>
-      <div class="tarjeta"><div id="tabla" class="tabla-env"><div class="suave p-6">Cargando…</div></div><div id="pag"></div></div>`;
+      ${lista.herramientas}
+      <div class="tarjeta"><div id="tabla" class="tabla-env"></div><div id="pag"></div></div>`;
 
-    const aplicar = (cambios = {}) => {
+    function aplicar(cambios = {}) {
+      if (!cont.isConnected) return;
       const f = Object.assign({}, filtros, {
-        anio: $('#f-anio').value, mes: $('#f-mes').value, estado_datos: $('#f-datos').value, op: $('#f-op').value,
-        estado: $('#f-estado').value, categoria: $('#f-cat').value, texto: $('#f-texto').value.trim(), pagina: 1
+        anio: $('#f-anio', cont).value, mes: $('#f-mes', cont).value, estado_datos: $('#f-datos', cont).value, op: $('#f-op', cont).value,
+        estado: $('#f-estado', cont).value, categoria: $('#f-cat', cont).value, texto: $('#f-texto', cont).value.trim(), pagina: 1
       }, cambios);
+      if (['anio', 'mes', 'estado_datos', 'op', 'estado', 'categoria', 'texto'].some((k) => String(f[k]) !== String(filtros[k]))) lista.limpiar();
       const q = new URLSearchParams();
       Object.keys(f).forEach((k) => { if (k !== 'por_pagina') q.set(k, f[k]); });
       history.replaceState(null, '', '#/pagos?' + q.toString());
       Object.assign(filtros, f);
       cargar();
-    };
-    ['#f-anio', '#f-mes', '#f-datos', '#f-op', '#f-estado', '#f-cat'].forEach((s) => $(s).addEventListener('change', () => aplicar()));
-    $('#f-texto').addEventListener('input', demorar(() => aplicar(), 450));
+    }
+    ['#f-anio', '#f-mes', '#f-datos', '#f-op', '#f-estado', '#f-cat'].forEach((s) => $(s, cont).addEventListener('change', () => aplicar()));
+    $('#f-texto', cont).addEventListener('input', demorar(() => aplicar(), 350));
+    lista.iniciar();
 
-    async function cargar() {
-      const tabla = $('#tabla');
-      tabla.innerHTML = '<div class="suave p-6">Cargando…</div>';
-      try {
-        const r = await api('pagos.listar', filtros);
-        $('#resumen').innerHTML = `
+    function cargar() {
+      const tabla = $('#tabla', cont);
+      return lista.consultar('pagos.listar', (r) => {
+        $('#resumen', cont).innerHTML = `
           <span class="pill pill-info">Total: ${fmt.bs(r.totales.monto)} · ${fmt.usd(r.totales.monto_usd)}</span>
           <span class="pill pill-aviso">${r.totales.por_completar} por completar</span>
           <span class="pill pill-neutro">${r.totales.op_pendientes} OP pendientes</span>
           ${r.totales.op_borradores ? `<a class="pill pill-info" href="#/pagos?anio=${filtros.anio}&mes=${filtros.mes}&op=BORRADOR">${r.totales.op_borradores} con borrador en curso</a>` : ''}
           ${r.totales.anuladas ? `<span class="pill pill-peligro">${r.totales.anuladas} anuladas</span>` : ''}`;
-        if (!r.registros.length) { tabla.innerHTML = '<div class="suave p-6">No hay pagos con esos filtros.</div>'; $('#pag').innerHTML = ''; return; }
-        tabla.innerHTML = `<table class="tabla"><thead><tr><th>N°</th><th class="hidden md:table-cell">Fecha</th><th>Beneficiario</th><th class="hidden lg:table-cell">Categoría</th>
+        if (!r.registros.length) { tabla.innerHTML = '<div class="suave p-6">No hay pagos con esos filtros.</div>'; $('#pag', cont).innerHTML = ''; return; }
+        tabla.innerHTML = `<table class="tabla"><thead><tr>${lista.cabeceraSeleccion}${lista.encabezado('numero', 'N°')}${lista.encabezado('fecha', 'Fecha')}${lista.encabezado('proveedor', 'Beneficiario')}<th class="hidden lg:table-cell">Categoría</th>
           <th class="num">Monto</th><th class="hidden md:table-cell">Estado</th><th class="hidden md:table-cell text-right">Acciones</th></tr></thead><tbody>
           ${r.registros.map((x) => `<tr class="${x.estado === 'ANULADA' ? 'anulada' : ''}">
+            ${lista.celdaSeleccion(x)}
             <td class="font-semibold">${x.numero}</td>
-            <td class="hidden md:table-cell whitespace-nowrap">${fmt.fecha(x.fecha)}</td>
+            <td class="whitespace-nowrap">${fmt.fecha(x.fecha)}</td>
             <td><div class="font-medium">${esc(x.beneficiario || '— sin beneficiario —')}</div>
               <div class="suave text-xs">${esc(fmt.doc(x.tipo_doc, x.documento))}</div>
               ${x.descripcion ? `<div class="text-xs descripcion-pago">${esc(x.descripcion)}</div>` : ''}
-              <div class="md:hidden mt-1 flex flex-wrap items-center gap-1"><span class="suave text-xs">${fmt.fecha(x.fecha)}</span> ${estadoPill(x)}</div>
+              <div class="md:hidden mt-1 flex flex-wrap items-center gap-1">${estadoOrden(x)}</div>
               <div class="md:hidden acciones mt-1">${acciones(x)}</div></td>
             <td class="hidden lg:table-cell">${ui.pillCategoria(x.categoria)}</td>
             <td class="num whitespace-nowrap">${fmt.bs(x.monto)}<div class="suave text-xs">${fmt.usd(x.monto_usd)}</div></td>
-            <td class="hidden md:table-cell">${estadoPill(x)}</td>
+            <td class="hidden md:table-cell">${estadoOrden(x)}</td>
             <td class="hidden md:table-cell acciones text-right whitespace-nowrap">${acciones(x)}</td></tr>`).join('')}
           </tbody></table>`;
-        $('#pag').replaceChildren(ui.paginacion(r.total, r.pagina, r.por_pagina, (n) => { filtros.pagina = n; cargar(); }));
+        $('#pag', cont).replaceChildren(ui.paginacion(r.total, r.pagina, r.por_pagina, (n) => aplicar({ pagina: n })));
         $$('[data-acc]', tabla).forEach((b) => b.addEventListener('click', () => ejecutar(b.dataset.acc, r.registros.find((x) => x.id === b.dataset.id), cargar)));
         ui.iconos();
-      } catch (e) { tabla.innerHTML = `<div class="alerta alerta-peligro m-3">${esc(e.message)}</div>`; }
+      });
     }
     cargar();
   }
@@ -1284,20 +1544,31 @@ const Pagos = (() => {
     const { pago: p, faltan, orden_vinculada: ov } = await api('pagos.obtener', { id });
     const cat = App.estado.catalogos;
     const umbral = Number(cat.umbral_fondo_negro) || 100000;
-    const tol = Number(cat.tolerancia_diferencia) >= 0 ? Number(cat.tolerancia_diferencia) : 1;
+    const tol = cat.tolerancia_diferencia != null && cat.tolerancia_diferencia !== '' && Number(cat.tolerancia_diferencia) >= 0 ? Number(cat.tolerancia_diferencia) : 0.01;
     const fondoNegro = cat.retenciones.find((r) => r.codigo === 'FONDO_NEGRO');
     const guardado = borrador.leer('op:' + id);
-    const inicial = guardado || {
+    const calculoAutomaticoGuardado = p.op_calculo?.excepcion_manual?.automatico;
+    const baseGuardada = calculoAutomaticoGuardado ? calculoAutomaticoGuardado.base_imponible : p.op_base_imponible;
+    const retencionesGuardadas = calculoAutomaticoGuardado?.retenciones
+      ? Object.keys(calculoAutomaticoGuardado.retenciones).filter((codigo) => calculoAutomaticoGuardado.retenciones[codigo] != null)
+      : p.op_retenciones || [];
+    const inicial = Object.assign({
       con_factura: conFacturaInicial(p, cat),
-      factura: p.op_factura || '', base_imponible: p.op_base_imponible ? fmt.num(p.op_base_imponible) : '',
-      retenciones: (p.op_retenciones || []).filter((c) => c !== 'FONDO_NEGRO'), contrato: p.op_contrato || '', orden_compra_id: p.orden_compra_id || '',
+      factura: p.op_factura || '', base_imponible: baseGuardada ? fmt.num(baseGuardada) : '',
+      retenciones: retencionesGuardadas.filter((c) => c !== 'FONDO_NEGRO'), contrato: p.op_contrato || '', orden_compra_id: p.orden_compra_id || '',
       imputacion: p.op_imputacion || { fecha: '', lineas: [] },
-      estimada: p.op_estimada === true
-    };
+      estimada: p.op_estimada === true,
+      excepcion_manual: p.op_calculo?.excepcion_manual || null,
+      fondo_negro_manual: p.op_calculo?.fondo_negro_manual ?? null
+    }, guardado || {});
     if (inicial.con_factura === undefined) inicial.con_factura = conFacturaInicial(p, cat);
-    let ordenes = [];
-    try { ordenes = (await api('oc.listar', { texto: p.documento || p.beneficiario || '', estado: 'ACTIVA', por_pagina: 100 })).registros; } catch (e) { ordenes = []; }
-    if (ov && !ordenes.some((o) => o.id === ov.id)) ordenes.unshift(Object.assign({}, ov, { beneficiario: p.beneficiario }));
+    let fondoManual = inicial.fondo_negro_manual ?? null;
+    const excepcion = editorExcepcion('op', [
+      ['base_imponible', 'Base imponible (Bs.)'], ['iva', 'IVA (Bs.)'], ['total_factura', 'Total factura (Bs.)'], ['monto_empresa', 'Neto administrativo (Bs.)'],
+      ...cat.retenciones.filter((r) => !r.fila_titulo).map((r) => [`retenciones.${r.codigo}`, r.nombre])
+    ], inicial.excepcion_manual);
+    const opcionesOrden = (ordenes, elegida) => ui.opciones(ordenes.map((o) => ({ valor: o.id, texto: `${o.tipo === 'COMPRA' ? 'OC' : 'OS'} N° ${o.numero || '—'} · ${fmt.bs(o.total_final)}` })), elegida, 'Ninguna');
+    const vinculada = ov || (inicial.orden_compra_id ? { id: inicial.orden_compra_id } : null);
     const lineas = [0, 1, 2].map((i) => (inicial.imputacion.lineas || [])[i] || {});
     const campoLinea = (i, k, ph, w) => `<input class="campo" data-l="${i}" data-k="${k}" value="${esc(lineas[i][k] || '')}" placeholder="${ph}" aria-label="${ph} línea ${i + 1}" style="min-width:${w || 52}px">`;
     const deBase = (r) => ({ BASE: 'de la base', IVA: 'del IVA', TOTAL: 'del total' })[r.base] || r.base;
@@ -1325,7 +1596,7 @@ const Pagos = (() => {
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div><label class="etiqueta" for="op-fac">N° de factura</label><input id="op-fac" class="campo" maxlength="40" value="${esc(inicial.factura)}"></div>
                   <div><label class="etiqueta" for="op-base">Base imponible (Bs.)</label><input id="op-base" class="campo num" inputmode="decimal" value="${esc(inicial.base_imponible)}"></div>
-                  <div><label class="etiqueta" for="op-iva">IVA</label><input id="op-iva" class="campo" readonly value="${fmt.num(cat.iva_pct, 0)}%"></div>
+                  <div><label class="etiqueta" for="op-iva">IVA configurado</label><input id="op-iva" class="campo" readonly value="${fmt.num(cat.iva_pct, 0)}%"></div>
                 </div>
                 <div>
                   <p class="font-semibold mb-2">Retenciones aplicables</p>
@@ -1333,15 +1604,20 @@ const Pagos = (() => {
                     ${retencionesOrdenadas(cat).map((r) => `<label class="check"><input type="checkbox" value="${r.codigo}" ${inicial.retenciones.includes(r.codigo) ? 'checked' : ''}>
                       <span>${esc(r.nombre)} <span class="suave text-xs">(${fmt.num(r.porcentaje, r.porcentaje % 1 ? 2 : 0)}% ${deBase(r)})</span></span></label>`).join('')}
                   </div>
-                  ${fondoNegro ? `<p class="text-sm mt-3" id="op-fn"></p>` : ''}
+                  ${fondoNegro ? `<div class="mt-3">
+                    <label class="check"><input type="checkbox" id="op-fn" aria-describedby="op-fn-ayuda"><span><strong>${esc(fondoNegro.nombre)}</strong></span></label>
+                    <p id="op-fn-ayuda" class="suave text-xs">${fmt.num(fondoNegro.porcentaje, 0)}% del total. Marcado automáticamente a partir de ${fmt.bs(umbral)} de base imponible más IVA.</p>
+                    <div id="op-fn-auto-bloque" hidden><button type="button" class="btn btn-chico mt-1" id="op-fn-auto">Restablecer selección automática</button></div>
+                  </div>` : ''}
                 </div>
               </div>
+              ${excepcion.html}
             </fieldset>
             <fieldset class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <legend class="font-semibold mb-2">Contrato y orden de compra/servicio</legend>
               <div><label class="etiqueta" for="op-con">Contrato N°</label><input id="op-con" class="campo" maxlength="60" value="${esc(inicial.contrato)}"></div>
               <div><label class="etiqueta" for="op-oc">Orden de compra/servicio vinculada</label>
-                <select id="op-oc" class="campo">${ui.opciones(ordenes.map((o) => ({ valor: o.id, texto: `${o.tipo === 'COMPRA' ? 'OC' : 'OS'} N° ${o.numero} · ${fmt.bs(o.total_final)}` })), inicial.orden_compra_id, 'Ninguna')}</select></div>
+                <select id="op-oc" class="campo">${opcionesOrden(vinculada ? [vinculada] : [], inicial.orden_compra_id)}</select></div>
             </fieldset>
             <details ${(inicial.imputacion.lineas || []).some((l) => l.partida) ? 'open' : ''}>
               <summary class="font-semibold cursor-pointer">Imputación presupuestaria (opcional)</summary>
@@ -1361,11 +1637,19 @@ const Pagos = (() => {
     });
     const el = m.el;
     const conFactura = () => $('#op-confac', el).checked;
+    const seleccionOrden = $('#op-oc', el);
+    api('oc.listar', { texto: p.documento || p.beneficiario || '', estado: 'ACTIVA', por_pagina: 100 }, { silencioso: true }).then(({ registros }) => {
+      if (!el.isConnected) return;
+      const elegida = seleccionOrden.value;
+      const disponibles = vinculada && !registros.some((o) => o.id === vinculada.id) ? [vinculada, ...registros] : registros;
+      seleccionOrden.innerHTML = opcionesOrden(disponibles, elegida);
+    }).catch(() => { /* Se conserva la orden vinculada si falla la consulta. */ });
     const leer = () => ({
       id, con_factura: conFactura(), estimada: conFactura() && $('#op-estimada', el).checked,
       factura: conFactura() ? $('#op-fac', el).value.trim() : '',
       base_imponible: conFactura() ? fmt.aNumero($('#op-base', el).value) : null,
       retenciones: conFactura() ? $$('#op-rets input[type=checkbox]:checked', el).map((c) => c.value) : [],
+      excepcion_manual: excepcion.leer(), fondo_negro_manual: conFactura() ? fondoManual : null,
       contrato: $('#op-con', el).value.trim(), orden_compra_id: $('#op-oc', el).value,
       imputacion: {
         fecha: $('#op-fimp', el).value,
@@ -1380,33 +1664,42 @@ const Pagos = (() => {
     const motivoBloqueo = (k) => {
       if (faltan.length) return `Complete primero: ${faltan.join(', ')}.`;
       if (k.conFactura && !(k.base > 0)) return 'Indique la base imponible, o desmarque "tiene factura".';
-      if (k.conFactura && Math.abs(k.diferencia) > tol) return `El neto no cuadra con lo pagado (diferencia ${fmt.bs(k.diferencia)}).`;
+      if (k.diferencia !== null && Math.abs(k.diferencia) > tol) return `El neto no cuadra con lo pagado (diferencia ${fmt.bs(k.diferencia)}).`;
+      const error = excepcion.validar(!k.conFactura || fondoManual === null);
+      if (error) return error;
       return '';
     };
     const pintar = () => {
+      const factura = conFactura();
+      $('#op-bloque-factura', el).hidden = !factura;
+      excepcion.filtrarCampos((campo) => factura || campo === 'monto_empresa');
       const d = leer();
-      $('#op-bloque-factura', el).hidden = !d.con_factura;
       borrador.guardar('op:' + id, Object.assign({}, d, { base_imponible: $('#op-base', el).value, retenciones: $$('#op-rets input[type=checkbox]:checked', el).map((c) => c.value) }));
-      const k = calcularOP({ con_factura: d.con_factura, base_imponible: d.base_imponible, retenciones: d.retenciones }, cat.retenciones, cat.iva_pct, p.monto, umbral);
+      const k = calcularOP(d, cat.retenciones, cat.iva_pct, p.monto, umbral);
+      const auto = d.excepcion_manual ? calcularOP(Object.assign({}, d, { excepcion_manual: null, fondo_negro_manual: null }), cat.retenciones, cat.iva_pct, p.monto, umbral) : k;
+      excepcion.referencias({ base_imponible: auto.base, iva: auto.iva, total_factura: auto.total, monto_empresa: auto.empresa ?? p.monto,
+        retenciones: Object.fromEntries(auto.filas.map((f) => [f.codigo, f.valor_retencion])) });
       if ($('#op-fn', el)) {
-        $('#op-fn', el).innerHTML = `${k.fondoNegro ? '<span class="pill pill-info">Se aplica</span>' : '<span class="pill pill-neutro">No aplica</span>'}
-          <strong>${esc(fondoNegro.nombre)}</strong> <span class="suave text-xs">(${fmt.num(fondoNegro.porcentaje, 0)}% del total) · automático cuando el total de la factura pasa de ${fmt.bs(umbral)}</span>`;
+        $('#op-fn', el).checked = k.fondoNegro;
+        $('#op-fn-auto-bloque', el).hidden = fondoManual === null;
       }
       const fila = (t, v, fuerte) => `<div class="flex justify-between gap-2 py-1 ${fuerte ? 'font-semibold' : ''}"><span>${t}</span><span class="num whitespace-nowrap">${v}</span></div>`;
-      const cuadra = k.base > 0 && Math.abs(k.diferencia) <= tol;
+      const cuadra = k.diferencia === null || Math.abs(k.diferencia) <= tol;
+      const cuadre = cuadra ? `<div class="alerta alerta-ok mt-2">El neto coincide con lo pagado${k.diferencia ? ` (diferencia de ${fmt.bs(k.diferencia)} por redondeo)` : ''}.</div>`
+        : `<div class="alerta alerta-peligro mt-2"><strong>No cuadra:</strong> el neto difiere de lo pagado en ${fmt.bs(k.diferencia)}. La orden no se puede generar hasta que coincida; puede guardarla como borrador.</div>`;
       $('#op-calculo', el).innerHTML = `
         <h3 class="font-semibold mb-2">Desglose</h3>
         ${fila('Monto pagado (banco)', fmt.bs(p.monto), true)}
+        ${d.excepcion_manual ? `${fila('Neto automático', fmt.bs(auto.empresa ?? p.monto))}<p class="pill pill-aviso">Excepción manual</p>` : ''}
         <div class="separador my-2"></div>
-        ${!k.conFactura ? '<p class="text-sm">Sin factura: la orden se emite por el monto pagado, sin IVA ni retenciones.</p><div class="alerta alerta-ok mt-2">Lista para generar.</div>'
+        ${!k.conFactura ? `<p class="text-sm">Sin factura: la orden no lleva IVA ni retenciones.</p>${k.empresa !== null ? fila('Neto administrativo', fmt.bs(k.empresa), true) + cuadre : '<div class="alerta alerta-ok mt-2">La orden se emite por el monto pagado.</div>'}`
           : k.base > 0 ? `${fila('Sub-total', fmt.bs(k.base))}${fila(`IVA ${fmt.num(cat.iva_pct, 0)}%`, fmt.bs(k.iva))}${fila('Total factura', fmt.bs(k.total), true)}
           <div class="separador my-2"></div>
           ${k.filas.filter((f) => f.seleccionada).map((f) => fila(`− ${esc(f.nombre)}`, fmt.bs(f.valor_retencion))).join('') || '<p class="suave text-sm">Sin retenciones.</p>'}
           ${fila('Total retenciones', fmt.bs(k.totalRet), true)}
           ${fila('Monto a pagar a la empresa', fmt.bs(k.empresa), true)}
           ${fila('Monto restante del IVA', fmt.bs(k.restanteIva))}
-          ${cuadra ? `<div class="alerta alerta-ok mt-2">El neto coincide con lo pagado${k.diferencia ? ` (diferencia de ${fmt.bs(k.diferencia)} por redondeo)` : ''}.</div>`
-            : `<div class="alerta alerta-peligro mt-2"><strong>No cuadra:</strong> el neto difiere de lo pagado en ${fmt.bs(k.diferencia)}. La orden no se puede generar hasta que coincida; puede guardarla como borrador.</div>`}`
+          ${cuadre}`
           : '<p class="suave text-sm">Escriba la base imponible de la factura o use "Calcular base desde lo pagado".</p>'}
         <p class="suave text-xs mt-3">Tasa BCV ${p.tasa_bcv ? fmt.num(p.tasa_bcv, 2) : '—'} · ${fmt.usd(p.monto_usd)}</p>`;
       const motivo = motivoBloqueo(k);
@@ -1414,6 +1707,19 @@ const Pagos = (() => {
       $('#op-pdf', el).title = motivo || 'Genera el PDF y lo guarda en Drive';
       $('#op-motivo', el).textContent = motivo;
     };
+    excepcion.conectar(el, (activa) => { if (!activa) fondoManual = null; pintar(); });
+    if ($('#op-fn', el)) {
+      $('#op-fn', el).addEventListener('change', (ev) => {
+        fondoManual = ev.currentTarget.checked;
+        excepcion.activar(true);
+        pintar();
+      });
+      $('#op-fn-auto', el).addEventListener('click', () => {
+        fondoManual = null;
+        if (!excepcion.tieneImportes()) excepcion.activar(false);
+        pintar();
+      });
+    }
     $('#form-op', el).addEventListener('input', demorar(pintar, 150));
     $('#form-op', el).addEventListener('change', pintar);
     $('#op-sugerir', el).addEventListener('click', () => sugerirSinExpediente(id, p, (g) => {
@@ -1423,10 +1729,13 @@ const Pagos = (() => {
       $('#op-estimada-l', el).hidden = false;
       $('#op-estimada', el).checked = true;
       pintar();
-      ui.toast('Datos estimados cargados: el neto cuadra con lo pagado. Confírmelos con el expediente cuando lo tenga.', 'info', 8000);
+      const aviso = excepcion.leer() ? 'Revise los importes manuales y el cuadre.' : 'Confírmelos con el expediente cuando lo tenga.';
+      ui.toast(`Datos estimados cargados. ${aviso}`, 'info', 8000);
     }));
     pintar();
     const guardar = async (ev, generar) => {
+      const error = excepcion.validar(!conFactura() || fondoManual === null);
+      if (error) { ui.toast(error, 'aviso'); return; }
       const btn = ev.currentTarget;
       ui.ocupado(btn, true);
       try {
@@ -1456,7 +1765,7 @@ const Pagos = (() => {
       tamano: 'mediano',
       cuerpo: `
         <p class="text-sm mb-3">Con lo pagado (<strong>${fmt.bs(r.monto_pagado)}</strong>) se buscó qué factura y retenciones dan <strong>exactamente</strong> ese neto.
-          Retenciones fijas: ${esc(r.fijas.join(', '))}. El Fondo Negro Primero (Resp. Social) se aplica solo si el total pasa de ${fmt.bs(r.umbral_fondo_negro)}.</p>
+          Retenciones fijas: ${esc(r.fijas.join(', '))}. El cálculo sugerido aplica el Fondo Negro Primero (Resp. Social) desde ${fmt.bs(r.umbral_fondo_negro)} del total.</p>
         <div class="alerta alerta-aviso text-sm mb-3">Es una estimación: puede haber más de una combinación posible. Elija la que corresponda al tipo de proveedor y verifíquela con el expediente cuando lo tenga.</div>
         ${r.sugerencias.length ? `<div class="space-y-3">${r.sugerencias.map((g, i) => `<div class="sugerencia-op ${g.exacta ? 'exacta' : ''}">
             <div class="flex flex-wrap items-center gap-2 mb-1"><strong class="mr-auto">${i + 1}. ${esc(g.nombre)}</strong>
@@ -1476,10 +1785,11 @@ const Pagos = (() => {
   async function verOrden(id, recargar) {
     try {
       const v = await api('op.vista', { id });
+      const aviso = [v.faltan?.length && `Complete primero: ${v.faltan.join(', ')}.`, v.descuadre].filter(Boolean).join(' ');
       ui.documento({
         titulo: v.titulo, html: v.html, pdfUrl: v.pdf_url,
-        aviso: v.faltan.length ? `Datos incompletos: ${esc(v.faltan.join(', '))}. No imprima hasta completarlos.` : (v.descuadre ? esc(v.descuadre) : ''),
-        generarPdf: App.puede('op.generar') && !v.faltan.length && !v.descuadre ? async () => { const r = await api('op.pdf', { id }, { escritura: true }); if (recargar) recargar(); return r; } : null
+        aviso: esc(aviso), permitirImprimir: !aviso,
+        generarPdf: !aviso && App.puede('op.generar') ? async () => { const r = await api('op.pdf', { id }, { escritura: true }); if (recargar) recargar(); return r; } : null
       });
     } catch (e) { ui.error(e); }
   }
@@ -1768,7 +2078,7 @@ App.registrar({ id: 'importar', titulo: 'Importar conciliación', icono: 'file-u
 ;
 /**
  * Módulo: Órdenes de Compra y Órdenes de Servicio.
- * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.0.13-beta
+ * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.0-beta
  * © 2026 Soluciones AFFINITY.
  */
 'use strict';
@@ -1808,8 +2118,21 @@ const Ordenes = (() => {
   }
 
   async function render(cont, p) {
-    const filtros = { tipo: p.tipo || '', estado: p.estado || '', anio: p.anio !== undefined ? p.anio : new Date().getFullYear(), mes: p.mes || '', texto: p.texto || '', pagina: 1, por_pagina: 100 };
+    const filtros = {
+      tipo: p.tipo || '', estado: p.estado || '', anio: p.anio !== undefined ? p.anio : new Date().getFullYear(),
+      mes: p.mes || '', texto: p.texto || '', pagina: Number(p.pagina) || 1, por_pagina: 100,
+      ordenar_por: ['fecha', 'proveedor', 'numero'].includes(p.ordenar_por) ? p.ordenar_por : '',
+      direccion: p.direccion === 'asc' ? 'asc' : 'desc'
+    };
     const editar = App.puede('oc.editar');
+    const lista = listadoOrdenes(cont, filtros, {
+      accion: editar ? 'oc.emitirLote' : '',
+      titulo: 'Órdenes de Compra y de Servicio',
+      elegible: (orden) => orden.estado !== 'ANULADA' && !orden.pdf_url,
+      describir: conNumero,
+      aplicarOrden: (ordenar_por, direccion) => aplicar({ ordenar_por, direccion }),
+      cargar
+    });
     cont.innerHTML = `
       <div class="flex flex-wrap items-center gap-2 mb-3">
         <h1 class="titulo-pagina mr-auto">Órdenes de Compra y de Servicio</h1>
@@ -1821,25 +2144,37 @@ const Ordenes = (() => {
         <select id="f-estado" class="campo" style="width:auto" aria-label="Estado">${ui.opciones([{ valor: 'ACTIVA', texto: 'Activas' }, { valor: 'ANULADA', texto: 'Anuladas' }], filtros.estado, 'Todos los estados')}</select>
         <input id="f-texto" class="campo flex-1 min-w-[200px]" placeholder="Buscar proveedor, concepto, N° de proceso…" value="${esc(filtros.texto)}" aria-label="Buscar">
       </div>
+      ${lista.herramientas}
       <div class="tarjeta"><div id="tabla" class="tabla-env"></div><div id="pag"></div></div>`;
-    const aplicar = () => {
-      Object.assign(filtros, { tipo: $('#f-tipo').value, anio: $('#f-anio').value, mes: $('#f-mes').value, estado: $('#f-estado').value, texto: $('#f-texto').value.trim(), pagina: 1 });
+    function aplicar(cambios = {}) {
+      if (!cont.isConnected) return;
+      const f = Object.assign({}, filtros, {
+        tipo: $('#f-tipo', cont).value, anio: $('#f-anio', cont).value, mes: $('#f-mes', cont).value,
+        estado: $('#f-estado', cont).value, texto: $('#f-texto', cont).value.trim(), pagina: 1
+      }, cambios);
+      if (['tipo', 'anio', 'mes', 'estado', 'texto'].some((k) => String(f[k]) !== String(filtros[k]))) lista.limpiar();
+      const q = new URLSearchParams();
+      Object.keys(f).forEach((k) => { if (k !== 'por_pagina') q.set(k, f[k]); });
+      history.replaceState(null, '', '#/ordenes?' + q.toString());
+      Object.assign(filtros, f);
       cargar();
-    };
-    ['#f-tipo', '#f-anio', '#f-mes', '#f-estado'].forEach((s) => $(s).addEventListener('change', aplicar));
-    $('#f-texto').addEventListener('input', demorar(aplicar, 450));
+    }
+    ['#f-tipo', '#f-anio', '#f-mes', '#f-estado'].forEach((s) => $(s, cont).addEventListener('change', () => aplicar()));
+    $('#f-texto', cont).addEventListener('input', demorar(() => aplicar(), 350));
     if ($('#btn-manual', cont)) $('#btn-manual', cont).addEventListener('click', async () => { const tipo = await elegirTipo(true); if (tipo) formulario({ tipo }, cargar); });
+    lista.iniciar();
 
-    async function cargar() {
-      const tabla = $('#tabla');
-      tabla.innerHTML = '<div class="suave p-6">Cargando…</div>';
-      try {
-        const r = await api('oc.listar', filtros);
-        if (!r.registros.length) { tabla.innerHTML = '<div class="suave p-6">No hay órdenes con esos filtros.</div>'; $('#pag').innerHTML = ''; return; }
-        tabla.innerHTML = `<table class="tabla"><thead><tr><th>Orden</th><th>Registrada</th><th>Fecha de la orden</th><th>Proveedor</th><th class="hidden lg:table-cell">Concepto</th><th class="num">Total</th><th>Pagos</th><th class="text-right">Acciones</th></tr></thead><tbody>
+    function cargar() {
+      const tabla = $('#tabla', cont);
+      return lista.consultar('oc.listar', (r) => {
+        if (!r.registros.length) { tabla.innerHTML = '<div class="suave p-6">No hay órdenes con esos filtros.</div>'; $('#pag', cont).innerHTML = ''; return; }
+        tabla.innerHTML = `<table class="tabla"><thead><tr>${lista.cabeceraSeleccion}${lista.encabezado('numero', 'Orden')}
+          <th>Registrada</th>${lista.encabezado('fecha', 'Fecha de la orden')}${lista.encabezado('proveedor', 'Proveedor')}<th class="hidden lg:table-cell">Concepto</th><th class="num">Total</th><th>Pagos</th><th class="text-right">Acciones</th></tr></thead><tbody>
           ${r.registros.map((o) => `<tr class="${o.estado === 'ANULADA' ? 'anulada' : ''}">
+            ${lista.celdaSeleccion(o)}
             <td class="whitespace-nowrap"><span class="pill ${o.tipo === 'COMPRA' ? 'pill-info' : 'pill-ok'}">${o.tipo === 'COMPRA' ? 'OC · Compra' : 'OS · Servicio'}</span> ${o.numero ? `<strong>N° ${o.numero}</strong>` : '<span class="suave text-xs">sin número</span>'}
-              ${o.partes > 1 ? `<div class="text-xs mt-1"><span class="pill">Parte ${o.parte} de ${o.partes}</span></div>` : ''}${o.llenar_a_mano ? '<div class="suave text-xs mt-1">Planilla a mano</div>' : ''}</td>
+              ${o.partes > 1 ? `<div class="text-xs mt-1"><span class="pill">Parte ${o.parte} de ${o.partes}</span></div>` : ''}${o.llenar_a_mano ? '<div class="suave text-xs mt-1">Planilla a mano</div>' : ''}
+              ${o.excepcion_manual ? '<div class="mt-1"><span class="pill pill-aviso">Excepción manual</span></div>' : ''}</td>
             <td class="whitespace-nowrap text-xs" title="${esc(o.registrada_por || '')}">${fmt.fechaHora(o.registrada_en)}</td>
             <td class="whitespace-nowrap">${o.fecha ? fmt.fecha(o.fecha) : '<span class="suave text-xs">en blanco</span>'}</td>
             <td><div class="font-medium">${esc(o.beneficiario)}</div><div class="suave text-xs">${esc(fmt.doc(o.tipo_doc, o.documento))} · ${esc(o.unidad_solicitante || '')}</div></td>
@@ -1852,16 +2187,19 @@ const Ordenes = (() => {
               ${o.estado !== 'ANULADA' && App.puede('oc.anular') ? `<button class="btn btn-ico" data-acc="anular" data-id="${o.id}" title="Anular" aria-label="Anular ${esc(conNumero(o))}">${ico('ban')}</button>` : ''}
             </td></tr>`).join('')}</tbody></table>
           <div class="p-3 text-sm font-semibold">Total activo en el filtro: ${fmt.bs(r.monto_total)}</div>`;
-        $('#pag').replaceChildren(ui.paginacion(r.total, r.pagina, r.por_pagina, (n) => { filtros.pagina = n; cargar(); }));
+        $('#pag', cont).replaceChildren(ui.paginacion(r.total, r.pagina, r.por_pagina, (n) => aplicar({ pagina: n })));
         $$('[data-acc]', tabla).forEach((b) => b.addEventListener('click', () => accion(b.dataset.acc, r.registros.find((o) => o.id === b.dataset.id), cargar)));
         ui.iconos();
-      } catch (e) { tabla.innerHTML = `<div class="alerta alerta-peligro m-3">${esc(e.message)}</div>`; }
+      });
     }
     await cargar();
-    if (p.desdePago && editar) {
+    if (p.desdePago && editar && cont.isConnected) {
       history.replaceState(null, '', '#/ordenes');
       const tipo = await elegirTipo();
-      if (tipo) formulario(await api('oc.prellenarDesdePago', { pago_id: p.desdePago, tipo }), cargar);
+      if (tipo) {
+        const orden = await api('oc.prellenarDesdePago', { pago_id: p.desdePago, tipo });
+        if (cont.isConnected) formulario(orden, cargar);
+      }
     }
   }
 
@@ -1904,6 +2242,10 @@ const Ordenes = (() => {
     const d = Object.assign({ llenar_a_mano: !orden.id && !orden.pago_id, fecha: '', tipo_pago: 'TRANSFERENCIA', condicion: 'DE CONTADO', descuento_pct: 0, items: [{}], imputacion: [], moneda: 'BOLÍVARES (Bs)', lugar_compra: App.estado.catalogos.institucion.lugar_compra }, orden, previo || {});
     const cat = App.estado.catalogos;
     const imp = [0, 1, 2].map((i) => (d.imputacion || [])[i] || {});
+    const excepcion = editorExcepcion('oc', [
+      ['subtotal', 'Sub-total (Bs.)'], ['total_iva', 'IVA (Bs.)'], ['total_exento', 'Total exento (Bs.)'],
+      ['total_general', 'Total general (Bs.)'], ['total_final', 'Total final (Bs.)']
+    ], d.excepcion_manual);
     const titulo = orden.id ? conNumero(d) : `Nueva ${nombreTipo(d.tipo).toLowerCase()} (registro manual)`;
     const m = ui.modal({
       titulo, tamano: 'grande',
@@ -1957,9 +2299,10 @@ const Ordenes = (() => {
                 <div><label class="etiqueta" for="oc-moneda">Tipo de moneda</label><input id="oc-moneda" class="campo" value="${esc(d.moneda || '')}"></div>
               </div>
             </div>
-            <aside class="tarjeta p-4 h-fit" aria-live="polite">
+            <aside class="tarjeta p-4 h-fit">
               <div class="mb-2"><label class="etiqueta" for="oc-desc">Descuento (%)</label><input id="oc-desc" class="campo num" inputmode="decimal" value="${esc(d.descuento_pct || 0)}"></div>
-              <div id="oc-totales"></div>
+              <div id="oc-totales" aria-live="polite"></div>
+              ${excepcion.html}
             </aside>
           </div>
         </form>`,
@@ -1997,6 +2340,7 @@ const Ordenes = (() => {
         unidad_solicitante: $('#oc-unidad', el).value, tipo_pago: $('#oc-tpago', el).value, condicion: $('#oc-cond', el).value,
         fecha_emision: $('#oc-femi', el).value, concepto: $('#oc-conc', el).value, items: items.filter((it) => String(it.descripcion || '').trim() || it.precio_unitario),
         descuento_pct: fmt.aNumero($('#oc-desc', el).value) || 0, observaciones: $('#oc-obs', el).value,
+        excepcion_manual: excepcion.leer(),
         presupuesto_tipo: ($('input[name=oc-pres]:checked', el) || {}).value || '',
         imputacion: [0, 1, 2].map((i) => {
           const l = {};
@@ -2015,8 +2359,20 @@ const Ordenes = (() => {
         set('sub', f.sub); set('iva', f.iva); set('tot', f.total);
       });
       const fila = (t, v, f) => `<div class="flex justify-between py-1 ${f ? 'font-semibold text-base' : ''}"><span>${t}</span><span class="num">${v}</span></div>`;
-      $('#oc-totales', el).innerHTML = fila('Sub-total', fmt.bs(k.subtotal)) + fila(`IVA ${fmt.num(cat.iva_pct, 0)}%`, fmt.bs(k.iva)) + fila('Total exento', fmt.bs(k.exento)) +
-        fila('Total general', fmt.bs(k.general)) + fila('Total final', fmt.bs(k.final), true);
+      excepcion.referencias({ subtotal: k.subtotal, total_iva: k.iva, total_exento: k.exento, total_general: k.general, total_final: k.final });
+      const manual = datos.excepcion_manual || {};
+      const importe = (valor, calculado) => Number.isFinite(valor) && valor >= 0 ? r2(valor) : calculado;
+      const subtotal = importe(manual.subtotal, k.subtotal);
+      const iva = importe(manual.total_iva, k.iva);
+      const exento = importe(manual.total_exento, k.exento);
+      const general = importe(manual.total_general, r2(subtotal + iva + exento));
+      const descuento = Math.min(Math.max(datos.descuento_pct, 0), 100);
+      const total = importe(manual.total_final, r2(general - general * descuento / 100));
+      const diferencia = r2(total - k.final);
+      $('#oc-totales', el).innerHTML = fila('Sub-total', fmt.bs(subtotal)) + fila(`IVA ${fmt.num(cat.iva_pct, 0)}%`, fmt.bs(iva)) + fila('Total exento', fmt.bs(exento)) +
+        fila('Total general', fmt.bs(general)) + fila('Total final', fmt.bs(total), true) +
+        (datos.excepcion_manual ? `<span class="pill pill-aviso">Excepción manual</span>${fila('Total automático', fmt.bs(k.final))}
+          ${diferencia ? fila('Diferencia del total', fmt.bs(diferencia)) : ''}` : '');
       const n = items.filter((it) => String(it.descripcion || '').trim() || it.precio_unitario).length;
       const aviso = $('#oc-aviso-items', el);
       aviso.textContent = avisoTabla(n, Boolean(orden.id));
@@ -2039,6 +2395,7 @@ const Ordenes = (() => {
         ui.toast('Al guardar se dejarán en blanco el N°, las fechas, la requisición, el proceso y la unidad de esta orden.', 'aviso', 8000);
       }
     });
+    excepcion.conectar(el, totales);
     pintarItems();
     totales();
     $('#form-oc', el).addEventListener('input', demorar(totales, 200));
@@ -2104,6 +2461,8 @@ const Ordenes = (() => {
       $('h2', m.el).textContent = `Nueva ${nombreTipo(r.value).toLowerCase()} (registro manual)`;
     }));
     $('#oc-prev', el).addEventListener('click', async (ev) => {
+      const error = excepcion.validar();
+      if (error) { ui.toast(error, 'aviso'); return; }
       const btn = ev.currentTarget;
       ui.ocupado(btn, true);
       try {
@@ -2115,6 +2474,8 @@ const Ordenes = (() => {
       } catch (e) { ui.error(e); } finally { ui.ocupado(btn, false); }
     });
     const guardar = async (ev, generar) => {
+      const error = excepcion.validar();
+      if (error) { ui.toast(error, 'aviso'); return; }
       const btn = ev.currentTarget;
       ui.ocupado(btn, true);
       try {

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes (Pago, Compra y Servicio)
-  Versión: 1.0.0-beta
+  Versión: 1.1.3-beta
   © 2026 Soluciones AFFINITY. Todos los derechos reservados.
 -->
 <html lang="es">
@@ -11,12 +11,11 @@
   <meta name="robots" content="noindex, nofollow">
   <title>ERP Guanipa · Órdenes</title>
   <link rel="icon" href="data:image/jpeg;base64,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">
-  <!-- Por ahora solo modo claro (decisión del Director de TI, 09/11/2026). -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>if (window.tailwind) tailwind.config = { darkMode: 'class' };</script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js" defer></script>
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+*,:after,:before{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/*! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com*/*,:after,:before{box-sizing:border-box;border:0 solid #e5e7eb}:after,:before{--tw-content:""}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;-o-tab-size:4;tab-size:4;font-family:ui-sans-serif,system-ui,sans-serif,Apple Color Emoji,Segoe UI Emoji,Segoe UI Symbol,Noto Color Emoji;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,Liberation Mono,Courier New,monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0}fieldset,legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::-moz-placeholder,textarea::-moz-placeholder{opacity:1;color:#9ca3af}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border-width:0}.\!visible{visibility:visible!important}.visible{visibility:visible}.fixed{position:fixed}.relative{position:relative}.sticky{position:sticky}.inset-0{inset:0}.inset-y-0{top:0;bottom:0}.left-0{left:0}.top-0{top:0}.top-2{top:.5rem}.z-10{z-index:10}.z-20{z-index:20}.z-30{z-index:30}.col-span-2{grid-column:span 2/span 2}.m-3{margin:.75rem}.mx-2{margin-left:.5rem;margin-right:.5rem}.mx-auto{margin-left:auto;margin-right:auto}.my-2{margin-top:.5rem;margin-bottom:.5rem}.mb-1{margin-bottom:.25rem}.mb-2{margin-bottom:.5rem}.mb-3{margin-bottom:.75rem}.mb-4{margin-bottom:1rem}.mb-5{margin-bottom:1.25rem}.ml-1{margin-left:.25rem}.ml-auto{margin-left:auto}.mr-auto{margin-right:auto}.mt-1{margin-top:.25rem}.mt-2{margin-top:.5rem}.mt-20{margin-top:5rem}.mt-3{margin-top:.75rem}.mt-4{margin-top:1rem}.mt-5{margin-top:1.25rem}.mt-6{margin-top:1.5rem}.block{display:block}.inline{display:inline}.flex{display:flex}.table{display:table}.grid{display:grid}.hidden{display:none}.h-10{height:2.5rem}.h-14{height:3.5rem}.h-20{height:5rem}.h-3{height:.75rem}.h-4{height:1rem}.h-9{height:2.25rem}.h-fit{height:-moz-fit-content;height:fit-content}.min-h-\[44px\]{min-height:44px}.min-h-screen{min-height:100vh}.w-10{width:2.5rem}.w-3{width:.75rem}.w-4{width:1rem}.w-40{width:10rem}.w-48{width:12rem}.w-60{width:15rem}.w-auto{width:auto}.w-full{width:100%}.min-w-0{min-width:0}.min-w-\[200px\]{min-width:200px}.min-w-\[220px\]{min-width:220px}.max-w-3xl{max-width:48rem}.max-w-lg{max-width:32rem}.max-w-sm{max-width:24rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.-translate-x-full{--tw-translate-x:-100%;transform:translate(var(--tw-translate-x),var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.cursor-pointer{cursor:pointer}.list-disc{list-style-type:disc}.grid-cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-end{align-items:flex-end}.items-center{align-items:center}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1{gap:.25rem}.gap-2{gap:.5rem}.gap-3{gap:.75rem}.gap-4{gap:1rem}.gap-x-4{-moz-column-gap:1rem;column-gap:1rem}.gap-x-6{-moz-column-gap:1.5rem;column-gap:1.5rem}.gap-y-1{row-gap:.25rem}.gap-y-2{row-gap:.5rem}.space-y-1>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.25rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.25rem*var(--tw-space-y-reverse))}.space-y-2>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.5rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.5rem*var(--tw-space-y-reverse))}.space-y-3>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.75rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.75rem*var(--tw-space-y-reverse))}.space-y-4>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem*var(--tw-space-y-reverse))}.truncate{overflow:hidden;text-overflow:ellipsis}.truncate,.whitespace-nowrap{white-space:nowrap}.whitespace-pre-wrap{white-space:pre-wrap}.rounded{border-radius:.25rem}.rounded-lg{border-radius:.5rem}.border{border-width:1px}.bg-black\/40{background-color:rgba(0,0,0,.4)}.p-3{padding:.75rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.p-6{padding:1.5rem}.p-7{padding:1.75rem}.px-3{padding-left:.75rem;padding-right:.75rem}.px-4{padding-left:1rem;padding-right:1rem}.py-1{padding-top:.25rem;padding-bottom:.25rem}.py-2{padding-top:.5rem;padding-bottom:.5rem}.py-4{padding-top:1rem;padding-bottom:1rem}.pb-2{padding-bottom:.5rem}.pl-5{padding-left:1.25rem}.text-left{text-align:left}.text-center{text-align:center}.text-right{text-align:right}.font-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,Liberation Mono,Courier New,monospace}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:.875rem;line-height:1.25rem}.text-xs{font-size:.75rem;line-height:1rem}.font-medium{font-weight:500}.font-semibold{font-weight:600}.leading-tight{line-height:1.25}.outline{outline-style:solid}.blur{--tw-blur:blur(8px)}.blur,.filter{filter:var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow)}.transition-transform{transition-property:transform;transition-timing-function:cubic-bezier(.4,0,.2,1);transition-duration:.15s}@media (min-width:640px){.sm\:col-span-1{grid-column:span 1/span 1}.sm\:col-span-2{grid-column:span 2/span 2}.sm\:col-span-3{grid-column:span 3/span 3}.sm\:col-span-4{grid-column:span 4/span 4}.sm\:col-span-6{grid-column:span 6/span 6}.sm\:block{display:block}.sm\:inline-flex{display:inline-flex}.sm\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.sm\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.sm\:grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}.sm\:grid-cols-6{grid-template-columns:repeat(6,minmax(0,1fr))}}@media (min-width:768px){.md\:static{position:static}.md\:col-span-2{grid-column:span 2/span 2}.md\:table-cell{display:table-cell}.md\:hidden{display:none}.md\:translate-x-0{--tw-translate-x:0px;transform:translate(var(--tw-translate-x),var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.md\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.md\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.md\:grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}.md\:p-6{padding:1.5rem}.md\:px-5{padding-left:1.25rem;padding-right:1.25rem}}@media (min-width:1024px){.lg\:col-span-2{grid-column:span 2/span 2}.lg\:col-span-3{grid-column:span 3/span 3}.lg\:table-cell{display:table-cell}.lg\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.lg\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.lg\:grid-cols-5{grid-template-columns:repeat(5,minmax(0,1fr))}}@media (min-width:1280px){.xl\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.xl\:grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}.xl\:grid-cols-7{grid-template-columns:repeat(7,minmax(0,1fr))}}
+</style>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" integrity="sha384-ieG+IKD0d/ZPXyCBTMVAbqsQdns8QGJR/e26WMw7M4fkaI/rHcS/YIoi+ah9WGge" crossorigin="anonymous" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js" integrity="sha384-Sse/HDqcypGpyTDpvZOJNnG0TT3feGQUkF9H+mnRvic+LjR+K1NhTt8f51KIQ3v3" crossorigin="anonymous" defer></script>
   <style>
 /*
  * Estilos de componentes (independientes de Tailwind para que funcionen igual con o sin CDN).
@@ -197,7 +196,7 @@ window.CONFIG = { API_URL: 'https://script.google.com/macros/s/AKfycbxigx2eZgRXu
 /**
  * Módulo: Núcleo de la interfaz (sesión, API, enrutador, componentes).
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.1.1-beta
+ * Versión: 1.1.3-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 'use strict';
@@ -850,7 +849,7 @@ const CacheApi = (() => {
 
 /**
  * Llamada a la API. Opciones: escritura (reintentos idempotentes), silencioso (sin ventana "Cargando"),
- * mensaje (texto de la ventana) y sinCache.
+ * mensaje (texto de la ventana), sinCache y sinReintentos (operaciones de acceso).
  */
 async function api(accion, datos = {}, opciones = {}) {
   const usarCache = !opciones.escritura && !opciones.sinCache && CacheApi.aplica(accion);
@@ -871,16 +870,25 @@ async function api(accion, datos = {}, opciones = {}) {
 }
 
 async function llamarApi(accion, datos, opciones) {
+  const acceso = accion.startsWith('auth.') || opciones.sinReintentos === true;
   const idSolicitud = opciones.escritura ? idUnico() : undefined;
-  const intentos = opciones.escritura ? 4 : 3;
+  const intentos = acceso ? 1 : (opciones.escritura ? 4 : 3);
   let ultimoError;
   for (let i = 0; i < intentos; i++) {
+    if (acceso && !navigator.onLine) {
+      throw new ErrorApi('Sin internet. Verifique la conexión e intente de nuevo.', 'RED');
+    }
     if (!navigator.onLine) await esperarConexion();
     try {
       const r = await fetch(window.CONFIG.API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ accion, datos, token: Sesion.token(), id_solicitud: idSolicitud }),
+        body: JSON.stringify({
+          accion, datos,
+          token: accion === 'auth.iniciar' ? undefined : opciones.credencial ?? Sesion.token(),
+          id_solicitud: idSolicitud
+        }),
+        signal: acceso && typeof window.AbortSignal?.timeout === 'function' ? window.AbortSignal.timeout(30000) : undefined,
         redirect: 'follow'
       });
       const texto = await r.text();
@@ -889,13 +897,21 @@ async function llamarApi(accion, datos, opciones) {
       avisoRed(false);
       if (cuerpo.ok) return cuerpo;
       if (['TOKEN_INVALIDO', 'SIN_SESION'].includes(cuerpo.codigo)) {
-        await Sesion.renovar();
-        continue;
+        if (!acceso && accion !== 'sesion.iniciar') {
+          if (Sesion.esLocal()) Sesion.expirar();
+          else {
+            await Sesion.renovar();
+            continue;
+          }
+        }
       }
-      const detalle = cuerpo.codigo === 'ERROR_INTERNO' && cuerpo.detalle ? `\nDetalle técnico: ${cuerpo.detalle}` : '';
-      throw new ErrorApi(cuerpo.error + detalle, cuerpo.codigo, cuerpo.detalle);
+      const esErrorAcceso = acceso && cuerpo.codigo === 'ERROR_INTERNO';
+      const detalle = !acceso && cuerpo.codigo === 'ERROR_INTERNO' && cuerpo.detalle ? `\nDetalle técnico: ${cuerpo.detalle}` : '';
+      throw new ErrorApi(esErrorAcceso ? 'El acceso no está disponible. Intente de nuevo o avise a TI.' : cuerpo.error + detalle,
+        cuerpo.codigo, acceso ? undefined : cuerpo.detalle);
     } catch (e) {
       if (e instanceof ErrorApi) throw e;
+      if (acceso) throw new ErrorApi('No se pudo confirmar el acceso con el servidor. Revise la conexión e intente de nuevo.', 'RED');
       ultimoError = e;
       avisoRed(true, 'Problema de conexión. Reintentando…');
       Cargando.texto('Problema de conexión. Reintentando…');
@@ -919,10 +935,16 @@ function esperarConexion() {
 window.addEventListener('offline', () => avisoRed(true, 'Sin internet. Lo que esté escribiendo se conserva en este equipo.'));
 window.addEventListener('online', () => avisoRed(false));
 
-/* ---------- Sesión con Google Identity Services ---------- */
+/* ---------- Sesión del módulo y acceso con Google durante la transición ---------- */
 const Sesion = (() => {
+  const localKey = 'ordenes:sesion-local';
+  const avisoKey = 'ordenes:aviso-acceso';
   let credencial = null;
+  let tipo = null;
+  let temporal = false;
   let esperando = null;
+  let cargaGoogle = null;
+  let googleSolicitado = false;
 
   function vence(token) {
     try { return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000; } catch (e) { return 0; }
@@ -931,66 +953,175 @@ const Sesion = (() => {
     if (window.CONFIG.TOKEN_PRUEBA) return window.CONFIG.TOKEN_PRUEBA;
     return credencial;
   }
-  function guardar(t) {
+  function limpiar() {
+    credencial = null;
+    tipo = null;
+    temporal = false;
+    CacheApi.vaciar();
+    try {
+      sessionStorage.removeItem(localKey);
+      sessionStorage.removeItem('gtoken');
+    } catch (e) { /* sin almacenamiento */ }
+  }
+
+  function guardarGoogle(t) {
+    limpiar();
     credencial = t;
+    tipo = 'google';
     try { sessionStorage.setItem('gtoken', t); } catch (e) { /* sin almacenamiento */ }
   }
+
+  function guardarLocal(t, cambiarClave = false) {
+    if (typeof t !== 'string' || !t.startsWith('ol_')) {
+      throw new ErrorApi('El servidor no devolvió una sesión válida. Vuelva a iniciar sesión.', 'RESPUESTA');
+    }
+    limpiar();
+    credencial = t;
+    tipo = 'local';
+    temporal = cambiarClave === true;
+    try { sessionStorage.setItem(localKey, JSON.stringify({ token: t, temporal })); } catch (e) { /* sin almacenamiento */ }
+  }
+
+  function esLocal() { return tipo === 'local'; }
+  function debeCambiarClave() { return esLocal() && temporal; }
+
   function cargarGuardado() {
     try {
+      const local = JSON.parse(sessionStorage.getItem(localKey));
+      if (local && typeof local.token === 'string' && local.token.startsWith('ol_')) {
+        credencial = local.token;
+        tipo = 'local';
+        temporal = local.temporal === true;
+        return true;
+      }
+    } catch (e) { /* sin almacenamiento o sesión anterior inválida */ }
+    try {
       const t = sessionStorage.getItem('gtoken');
-      if (t && vence(t) - Date.now() > 120000) { credencial = t; return true; }
+      if (t && vence(t) - Date.now() > 120000) { credencial = t; tipo = 'google'; return true; }
     } catch (e) { /* sin almacenamiento */ }
     return false;
   }
   function esperarGis() {
-    return new Promise((ok, falla) => {
-      let n = 0;
-      const t = setInterval(() => {
-        if (window.google && google.accounts && google.accounts.id) { clearInterval(t); ok(); }
-        if (++n > 100) { clearInterval(t); falla(new Error('No se pudo cargar el inicio de sesión de Google. Revise el internet.')); }
-      }, 100);
-    });
+    googleSolicitado = true;
+    if (window.google?.accounts?.id) return Promise.resolve();
+    if (cargaGoogle) return cargaGoogle;
+    cargaGoogle = new Promise((ok, falla) => {
+      const script = document.createElement('script');
+      const error = () => {
+        script.remove();
+        falla(new Error('No se pudo cargar el inicio de sesión de Google. Revise el internet.'));
+      };
+      const limite = setTimeout(error, 12000);
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.onload = () => {
+        clearTimeout(limite);
+        if (window.google?.accounts?.id) ok();
+        else error();
+      };
+      script.onerror = () => { clearTimeout(limite); error(); };
+      document.head.appendChild(script);
+    }).catch((e) => { cargaGoogle = null; throw e; });
+    return cargaGoogle;
   }
   async function iniciarGis(alObtener) {
     await esperarGis();
     google.accounts.id.initialize({
       client_id: window.CONFIG.GOOGLE_CLIENT_ID,
-      callback: (r) => { guardar(r.credential); alObtener(r.credential); },
-      auto_select: true,
-      cancel_on_tap_outside: false,
+      callback: (r) => { alObtener(r.credential); },
+      auto_select: false,
       use_fedcm_for_prompt: true
     });
   }
   /** Pide una credencial nueva cuando la actual vence (sin perder lo que hay en pantalla). */
   function renovar() {
-    if (window.CONFIG.TOKEN_PRUEBA) return Promise.reject(new ErrorApi('Token de prueba inválido.', 'SIN_SESION'));
+    if (window.CONFIG.TOKEN_PRUEBA || tipo !== 'google') {
+      return Promise.reject(new ErrorApi('La sesión ya no está disponible.', 'SIN_SESION'));
+    }
     if (esperando) return esperando;
     try { sessionStorage.removeItem('gtoken'); } catch (e) { /* sin almacenamiento */ }
-    esperando = new Promise((ok) => {
+    esperando = new Promise((ok, falla) => {
+      let confirmado = false;
+      let validando = false;
       const m = ui.modal({
         titulo: 'Su sesión venció',
-        cuerpo: '<p class="mb-3">Por seguridad, confirme su cuenta para continuar. No se pierde lo que estaba haciendo.</p><div id="gis-renovar" class="flex justify-center"></div>'
+        cuerpo: '<p class="mb-3">Por seguridad, confirme su cuenta para continuar. No se pierde lo que estaba haciendo.</p><div id="gis-renovar" class="flex justify-center"></div>',
+        alCerrar: () => { if (!confirmado) falla(new ErrorApi('Vuelva a iniciar sesión para continuar.', 'SIN_SESION')); }
       });
-      iniciarGis(() => { m.cerrar(); esperando = null; ok(); }).then(() => {
-        google.accounts.id.renderButton($('#gis-renovar', m.el), { theme: 'outline', size: 'large', text: 'continue_with', locale: 'es' });
-        // Tras un rechazo o una solicitud pendiente no se reintenta solo (evita un ciclo de entradas).
-      if (!codigo) google.accounts.id.prompt();
-      }).catch(ui.error);
-    });
+      iniciarGis(async (t) => {
+        if (!m.el.isConnected || validando) return;
+        validando = true;
+        try {
+          const verificacion = await llamarApi('sesion.iniciar', {}, { credencial: t, sinReintentos: true });
+          if (!m.el.isConnected) return;
+          if (App.estado.usuario?.email !== verificacion.datos.usuario.email) {
+            const mensaje = 'La cuenta de Google seleccionada es distinta. Inicie sesión de nuevo.';
+            volverAlAcceso(mensaje);
+            throw new ErrorApi(mensaje, 'SIN_SESION');
+          }
+          confirmado = true;
+          guardarGoogle(t);
+          m.cerrar();
+          ok();
+        } catch (error) {
+          falla(error);
+          m.cerrar();
+        }
+      }).then(() => {
+        if (m.el.isConnected) google.accounts.id.renderButton($('#gis-renovar', m.el), { theme: 'outline', size: 'large', text: 'continue_with', locale: 'es' });
+      }).catch((e) => { falla(e); m.cerrar(); });
+    }).finally(() => { esperando = null; });
     return esperando;
   }
-  function salir() {
-    credencial = null;
-    try { sessionStorage.removeItem('gtoken'); } catch (e) { /* sin almacenamiento */ }
+
+  function mensajePendiente() {
+    try {
+      const mensaje = sessionStorage.getItem(avisoKey);
+      sessionStorage.removeItem(avisoKey);
+      return mensaje;
+    } catch (e) { return null; }
+  }
+
+  function volverAlAcceso(mensaje) {
+    limpiar();
+    if (mensaje) {
+      try { sessionStorage.setItem(avisoKey, mensaje); } catch (e) { /* sin almacenamiento */ }
+    }
     if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
-    location.hash = '';
     location.reload();
   }
-  return { token, iniciarGis, cargarGuardado, renovar, salir };
+
+  function expirar() {
+    if (esLocal()) volverAlAcceso('Su sesión venció o fue cerrada. Inicie sesión de nuevo.');
+  }
+
+  async function salir() {
+    let mensaje;
+    if (esLocal()) {
+      try { await api('auth.cerrar', {}, { mensaje: 'Cerrando sesión…' }); }
+      catch (error) {
+        if (!['TOKEN_INVALIDO', 'SIN_SESION'].includes(error.codigo)) {
+          mensaje = 'Cerró la sesión en este navegador. Si necesita invalidarla en el servidor, solicítelo a TI.';
+        }
+      }
+    }
+    volverAlAcceso(mensaje);
+  }
+  return { token, iniciarGis, cargarGuardado, renovar, salir, guardarGoogle, guardarLocal, esLocal, debeCambiarClave,
+    limpiar, mensajePendiente, expirar, googleSolicitado: () => googleSolicitado };
 })();
 
 /* ---------- Aplicación ---------- */
 const NOVEDADES_ORDENES = new Map([
+  ['1.1.3-beta', [
+    'Puede iniciar sesión con el nombre de usuario asignado por la Dirección de TI.',
+    'En el primer acceso con una clave temporal, el sistema le pedirá elegir su propia contraseña.',
+    'La unidad solicitante se puede elegir en toda OC u OS, incluso en las planillas para llenar a mano.'
+  ]],
+  ['1.1.2-beta', [
+    'Puede elegir la unidad solicitante en todas las OC y OS, incluso en las planillas para llenar a mano.',
+    'Si tiene permiso para añadir unidades, puede hacerlo desde el formulario. La edición completa del catálogo está en Administración y las órdenes conservan la unidad con la que se guardaron.'
+  ]],
   ['1.1.1-beta', [
     'Abra Novedades desde la barra superior para consultar el historial de cambios por versión.',
     'Al crear una Orden de Compra o de Servicio, puede registrar un beneficiario desde el formulario. El beneficiario se guarda de inmediato.'
@@ -1083,28 +1214,166 @@ const App = (() => {
         <p>Edite <code>config.js</code> con la URL de la API (Apps Script) y el ID de cliente de Google.</p></div>`;
       return;
     }
-    if (window.CONFIG.TOKEN_PRUEBA || Sesion.cargarGuardado()) return entrar();
-    pantallaLogin();
+    if (window.CONFIG.TOKEN_PRUEBA) return entrar();
+    if (Sesion.cargarGuardado()) {
+      if (Sesion.debeCambiarClave()) return pantallaCambiarClave();
+      return entrar();
+    }
+    pantallaLogin(Sesion.mensajePendiente());
   }
 
-  function pantallaLogin(mensaje, codigo) {
+  function avisoInicio(mensaje, codigo) {
     const solicitud = codigo === 'SOLICITUD_ENVIADA';
     const mantenimiento = codigo === 'PERMISOS_SISTEMA';
     const tipo = solicitud ? 'alerta-info' : (mantenimiento ? 'alerta-aviso' : 'alerta-peligro');
+    return `${mensaje ? `<div class="alerta ${tipo} text-left mb-4">${solicitud ? '<strong>Solicitud enviada.</strong><br>' : ''}${mantenimiento ? '<strong>Sistema en mantenimiento.</strong><br>' : ''}${esc(mensaje)}</div>` : ''}
+      ${solicitud ? '<p class="suave text-xs mb-3">Cuando se la aprueben, vuelva a esta página y entre de nuevo.</p>' : ''}`;
+  }
+
+  function pantallaLogin(mensaje, codigo) {
+    // El SDK de Google se ejecuta en una instancia separada del formulario de contraseña.
+    if (Sesion.googleSolicitado()) return pantallaGoogle(mensaje, codigo);
     $('#app').innerHTML = `<main class="min-h-screen flex items-center justify-center p-4">
       <div class="tarjeta w-full max-w-sm p-7 text-center">
         <img src="data:image/jpeg;base64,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" alt="Alcaldía del Municipio Guanipa" class="h-20 mx-auto mb-4 rounded">
         <h1 class="text-lg font-semibold">Órdenes de Pago, Compra y Servicio</h1>
         <p class="suave text-sm mb-5">Alcaldía del Municipio Guanipa</p>
-        ${mensaje ? `<div class="alerta ${tipo} text-left mb-4">${solicitud ? '<strong>Solicitud enviada.</strong><br>' : ''}${mantenimiento ? '<strong>Sistema en mantenimiento.</strong><br>' : ''}${esc(mensaje)}</div>` : ''}
-        ${solicitud ? '<p class="suave text-xs mb-3">Cuando se la aprueben, vuelva a esta página y entre de nuevo.</p>' : ''}
-        <div id="gis-boton" class="flex justify-center min-h-[44px]"></div>
+        ${avisoInicio(mensaje, codigo)}
+        <form id="acceso-local" method="post" class="space-y-3 text-left">
+          <div><label for="acceso-usuario" class="etiqueta">Usuario</label>
+            <input id="acceso-usuario" name="usuario" class="campo" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+          <div><label for="acceso-clave" class="etiqueta">Contraseña</label>
+            <input id="acceso-clave" name="clave" type="password" class="campo" autocomplete="current-password" required></div>
+          <p id="acceso-estado" class="suave text-sm" role="status" aria-live="polite"></p>
+          <button type="submit" class="btn btn-prim w-full justify-center">Iniciar sesión</button>
+        </form>
+        ${window.CONFIG.GOOGLE_CLIENT_ID ? '<button type="button" id="acceso-google" class="btn w-full justify-center mt-4">Continuar con Google</button>' : ''}
         <p class="suave text-xs mt-5">Acceso solo para cuentas institucionales autorizadas por la Dirección de TI.</p>
       </div></main>`;
-    Sesion.iniciarGis(() => entrar()).then(() => {
-      google.accounts.id.renderButton($('#gis-boton'), { theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', locale: 'es', width: 260 });
-      google.accounts.id.prompt();
-    }).catch((e) => { $('#gis-boton').innerHTML = `<p class="alerta alerta-peligro">${esc(e.message)}</p>`; });
+    const formulario = $('#acceso-local');
+    const boton = $('button[type=submit]', formulario);
+    const estadoAcceso = $('#acceso-estado', formulario);
+    const nombre = $('#acceso-usuario', formulario);
+    const entrada = $('#acceso-clave', formulario);
+    const googleBtn = $('#acceso-google');
+    if (googleBtn) googleBtn.addEventListener('click', () => {
+      if (boton.disabled) return;
+      entrada.value = '';
+      pantallaGoogle();
+    });
+    formulario.addEventListener('submit', async (evento) => {
+      evento.preventDefault();
+      if (boton.disabled) return;
+      const usuario = nombre.value.trim();
+      const clave = entrada.value;
+      if (!usuario || !clave) {
+        estadoAcceso.textContent = 'Indique su usuario y contraseña.';
+        return;
+      }
+      estadoAcceso.textContent = '';
+      entrada.value = '';
+      ui.ocupado(boton, true);
+      try {
+        const resultado = await api('auth.iniciar', { usuario, clave }, { mensaje: 'Verificando acceso…' });
+        if (!formulario.isConnected) return;
+        Sesion.guardarLocal(resultado.token, resultado.cambiar_clave);
+        if (Sesion.debeCambiarClave()) pantallaCambiarClave();
+        else await entrar();
+      } catch (e) {
+        estadoAcceso.textContent = e.message;
+        entrada.focus();
+      } finally { ui.ocupado(boton, false); }
+    });
+  }
+
+  function pantallaGoogle(mensaje, codigo) {
+    $('#app').innerHTML = `<main class="min-h-screen flex items-center justify-center p-4">
+      <div class="tarjeta w-full max-w-sm p-7 text-center">
+        <p class="suave text-sm">Alcaldía del Municipio Guanipa</p>
+        <h1 class="text-lg font-semibold mb-3">Acceso con Google</h1>
+        <p class="suave text-sm mb-4">Disponible para las cuentas institucionales en transición.</p>
+        ${avisoInicio(mensaje, codigo)}
+        <div id="gis-boton" class="flex justify-center min-h-[44px]"></div>
+        <button type="button" id="acceso-volver-local" class="btn w-full justify-center mt-4">Volver a usuario y contraseña</button>
+      </div></main>`;
+    const gis = $('#gis-boton');
+    const volver = $('#acceso-volver-local');
+    volver.addEventListener('click', () => Sesion.salir());
+    Sesion.iniciarGis((t) => {
+      if (!gis.isConnected || entrando) return;
+      volver.disabled = true;
+      Sesion.guardarGoogle(t);
+      entrar();
+    }).then(() => {
+      if (gis.isConnected) google.accounts.id.renderButton(gis, { theme: 'outline', size: 'large', text: 'signin_with', shape: 'rectangular', locale: 'es', width: 260 });
+    }).catch((e) => {
+      if (gis.isConnected) gis.innerHTML = `<p class="alerta alerta-peligro">${esc(e.message)}</p>`;
+    });
+  }
+
+  function pantallaCambiarClave() {
+    $('#app').innerHTML = `<main class="min-h-screen flex items-center justify-center p-4">
+      <div class="tarjeta w-full max-w-sm p-7">
+        <h1 class="text-lg font-semibold">Elija su contraseña</h1>
+        <p class="suave text-sm mb-4">Para entrar a Órdenes, cambie primero la clave temporal. Use al menos 15 caracteres.</p>
+        <form id="acceso-cambiar" method="post" class="space-y-3">
+          <div><label for="acceso-nueva" class="etiqueta">Nueva contraseña</label>
+            <input id="acceso-nueva" type="password" class="campo" autocomplete="new-password" required></div>
+          <div><label for="acceso-confirmar" class="etiqueta">Confirme la contraseña</label>
+            <input id="acceso-confirmar" type="password" class="campo" autocomplete="new-password" required></div>
+          <p id="acceso-cambio-estado" class="suave text-sm" role="status" aria-live="polite"></p>
+          <button type="submit" class="btn btn-prim w-full justify-center">Guardar contraseña e ingresar</button>
+          <button type="button" id="acceso-cancelar" class="btn w-full justify-center">Volver al inicio de sesión</button>
+        </form>
+      </div></main>`;
+    const formulario = $('#acceso-cambiar');
+    const entrada = $('#acceso-nueva', formulario);
+    const confirmacion = $('#acceso-confirmar', formulario);
+    const estadoAcceso = $('#acceso-cambio-estado', formulario);
+    const boton = $('button[type=submit]', formulario);
+    const cancelar = $('#acceso-cancelar', formulario);
+    cancelar.addEventListener('click', () => {
+      if (boton.disabled) return;
+      cancelar.disabled = true;
+      boton.disabled = true;
+      Sesion.salir();
+    });
+    formulario.addEventListener('submit', async (evento) => {
+      evento.preventDefault();
+      if (boton.disabled) return;
+      const clave = entrada.value.normalize('NFC');
+      if ([...clave].length < 15) {
+        estadoAcceso.textContent = 'La contraseña debe tener al menos 15 caracteres.';
+        entrada.focus();
+        return;
+      }
+      if (clave !== confirmacion.value.normalize('NFC')) {
+        estadoAcceso.textContent = 'Las contraseñas no coinciden.';
+        confirmacion.focus();
+        return;
+      }
+      entrada.value = '';
+      confirmacion.value = '';
+      estadoAcceso.textContent = '';
+      ui.ocupado(boton, true);
+      cancelar.disabled = true;
+      try {
+        const resultado = await api('auth.cambiarTemporal', { clave }, { mensaje: 'Guardando su contraseña…' });
+        Sesion.guardarLocal(resultado.token);
+        await entrar();
+      } catch (e) {
+        if (['TOKEN_INVALIDO', 'SIN_SESION'].includes(e.codigo)) {
+          Sesion.limpiar();
+          pantallaLogin('El acceso temporal ya no está disponible. Inicie sesión de nuevo o solicite ayuda a TI.', e.codigo);
+        } else {
+          estadoAcceso.textContent = e.message;
+          entrada.focus();
+        }
+      } finally {
+        ui.ocupado(boton, false);
+        cancelar.disabled = false;
+      }
+    });
   }
 
   /** Google puede llamar al callback más de una vez (selección automática + botón): se entra una sola vez. */
@@ -1138,12 +1407,16 @@ const App = (() => {
     if (!novedades) return;
     let clave;
     try {
-      if (usuario.email && window.crypto?.subtle) {
-        const correo = new TextEncoder().encode(usuario.email.trim().toLowerCase());
-        const huella = await window.crypto.subtle.digest('SHA-256', correo);
-        const cuenta = Array.from(new Uint8Array(huella), (byte) => byte.toString(16).padStart(2, '0')).join('');
-        clave = `ordenes:novedades:${version}:${cuenta}`;
-        if (localStorage.getItem(clave) === '1') return;
+      if (window.crypto?.subtle) {
+        // Acepta la marca histórica por correo, pero las nuevas se asocian con el ID cuando existe.
+        for (const identidad of new Set([usuario.id, usuario.email].filter(Boolean))) {
+          const valor = new TextEncoder().encode(String(identidad).trim().toLowerCase());
+          const huella = await window.crypto.subtle.digest('SHA-256', valor);
+          const cuenta = Array.from(new Uint8Array(huella), (byte) => byte.toString(16).padStart(2, '0')).join('');
+          const marca = `ordenes:novedades:${version}:${cuenta}`;
+          if (localStorage.getItem(marca) === '1') return;
+          if (!clave) clave = marca;
+        }
       }
     } catch (e) { /* Sin almacenamiento, se muestra el aviso al entrar. */ }
     if (estado.usuario !== usuario || estado.sistema.version !== version) return;
@@ -1174,7 +1447,8 @@ const App = (() => {
       navegar();
       mostrarNovedades(s.usuario, s.sistema.version);
     } catch (e) {
-      try { sessionStorage.removeItem('gtoken'); } catch (x) { /* sin almacenamiento */ }
+      estado.usuario = null;
+      Sesion.limpiar();
       if (window.CONFIG.TOKEN_PRUEBA) { $('#app').innerHTML = `<p class="p-6">${esc(e.message)}</p>`; return; }
       pantallaLogin(e.message, e.codigo);
     }
@@ -1230,7 +1504,12 @@ const App = (() => {
     velo.addEventListener('click', () => alternarMenu(false));
     $$('a.nav', lateral).forEach((a) => a.addEventListener('click', () => alternarMenu(false)));
     $('#btn-novedades').addEventListener('click', abrirHistorialNovedades);
-    $('#btn-salir').addEventListener('click', Sesion.salir);
+    $('#btn-salir').addEventListener('click', (e) => {
+      const boton = e.currentTarget;
+      if (boton.disabled) return;
+      ui.ocupado(boton, true);
+      Sesion.salir();
+    });
     ui.iconos();
   }
 
@@ -2198,7 +2477,7 @@ App.registrar({ id: 'importar', titulo: 'Importar conciliación', icono: 'file-u
 ;
 /**
  * Módulo: Órdenes de Compra y Órdenes de Servicio.
- * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.1-beta
+ * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.2-beta
  * © 2026 Soluciones AFFINITY.
  */
 'use strict';
@@ -2364,11 +2643,113 @@ const Ordenes = (() => {
     return null;
   }
 
+  function conectarUnidades(formulario, catalogos) {
+    const campo = $('#oc-unidad', formulario);
+    const opciones = $('#lista-unidades', formulario);
+    const agregar = $('#oc-agregar-unidad', formulario);
+    let consulta;
+    let agregando = false;
+    let generacion = 0;
+    let unidadesMostradas = catalogos.unidades;
+
+    function actualizar(unidades) {
+      catalogos.unidades = unidades;
+      if (JSON.stringify(unidadesMostradas) === JSON.stringify(unidades)) return;
+      unidadesMostradas = unidades;
+      opciones.replaceChildren(...unidades.map((unidad) => new Option(unidad)));
+    }
+
+    function consultar() {
+      if (!consulta) {
+        const inicio = generacion;
+        consulta = api('oc.unidades', {}, { silencioso: true, sinCache: true }).then((resultado) => {
+          if (formulario.isConnected && generacion === inicio) actualizar(resultado.unidades);
+          return resultado;
+        }).finally(() => { consulta = null; });
+      }
+      return consulta;
+    }
+
+    function sincronizar() {
+      if (navigator.onLine && !document.hidden && formulario.isConnected && !agregando) consultar().catch(() => {});
+    }
+    campo.addEventListener('focus', sincronizar);
+    document.addEventListener('visibilitychange', sincronizar);
+    const intervalo = setInterval(sincronizar, 10000);
+    sincronizar();
+
+    if (agregar) agregar.addEventListener('click', () => {
+      if (agregando) return;
+      agregando = true;
+      agregarUnidad((resultado, seleccionar) => {
+        // Una lectura que empezó antes del alta no debe reemplazar el catálogo guardado.
+        generacion++;
+        if (!formulario.isConnected) {
+          catalogos.unidades = resultado.unidades;
+          return;
+        }
+        actualizar(resultado.unidades);
+        if (seleccionar) {
+          campo.value = resultado.unidad;
+          campo.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }, () => { agregando = false; });
+    });
+    return () => {
+      clearInterval(intervalo);
+      document.removeEventListener('visibilitychange', sincronizar);
+    };
+  }
+
+  function agregarUnidad(aplicar, alCerrar) {
+    let guardando = false;
+    const m = ui.modal({
+      titulo: 'Añadir unidad solicitante',
+      cuerpo: `<form id="oc-alta-unidad">
+        <p class="suave text-sm mb-3">La unidad queda disponible en el catálogo compartido al guardarla.</p>
+        <label class="etiqueta" for="oc-nombre-unidad">Nombre de la unidad</label>
+        <input id="oc-nombre-unidad" class="campo" maxlength="120" required>
+        <p id="oc-alta-unidad-estado" class="suave text-sm mt-2" role="status"></p>
+      </form>`,
+      pie: '<button type="button" class="btn" data-cerrar>Cancelar</button><button type="submit" form="oc-alta-unidad" id="oc-guardar-unidad" class="btn btn-prim">Añadir unidad</button>',
+      alCerrar: () => { if (!guardando) alCerrar(); }
+    });
+    const campo = $('#oc-nombre-unidad', m.el);
+    const estado = $('#oc-alta-unidad-estado', m.el);
+    const guardar = $('#oc-guardar-unidad', m.el);
+    $('#oc-alta-unidad', m.el).addEventListener('submit', async (evento) => {
+      evento.preventDefault();
+      if (guardar.disabled) return;
+      const unidad = campo.value.trim();
+      if (!unidad) {
+        estado.textContent = 'Escriba el nombre de la unidad solicitante.';
+        campo.focus();
+        return;
+      }
+      estado.textContent = '';
+      guardando = true;
+      ui.ocupado(guardar, true);
+      try {
+        const resultado = await api('oc.agregarUnidad', { unidad }, { escritura: true });
+        aplicar(resultado, m.el.isConnected);
+        m.cerrar();
+        ui.toast(resultado.agregada ? 'Unidad solicitante añadida.' : 'La unidad solicitante ya estaba en la lista.',
+          resultado.agregada ? 'exito' : 'info');
+      } catch (error) {
+        estado.textContent = error.message;
+      } finally {
+        guardando = false;
+        ui.ocupado(guardar, false);
+        if (!m.el.isConnected) alCerrar();
+      }
+    });
+  }
+
   function formulario(orden, recargar) {
     const clave = 'oc:' + (orden.id || 'nueva-' + orden.tipo + (orden.pago_id ? '-' + orden.pago_id : ''));
     const previo = borrador.leer(clave);
     const puedeCrearBeneficiario = !orden.id && App.puede('beneficiarios.editar');
-    // Registro manual desde expediente: por defecto la planilla sale para llenar a mano (N°, fechas, requisición, proceso, unidad).
+    // Registro manual desde expediente: se dejan para llenar a mano el número, las fechas, la requisición y el proceso.
     const d = Object.assign({ llenar_a_mano: !orden.id && !orden.pago_id, fecha: '', tipo_pago: 'TRANSFERENCIA', condicion: 'DE CONTADO', descuento_pct: 0, items: [{}], imputacion: [], moneda: 'BOLÍVARES (Bs)', lugar_compra: App.estado.catalogos.institucion.lugar_compra }, orden, previo || {});
     const cat = App.estado.catalogos;
     const imp = [0, 1, 2].map((i) => (d.imputacion || [])[i] || {});
@@ -2377,8 +2758,9 @@ const Ordenes = (() => {
       ['total_general', 'Total general (Bs.)'], ['total_final', 'Total final (Bs.)']
     ], d.excepcion_manual);
     const titulo = orden.id ? conNumero(d) : `Nueva ${nombreTipo(d.tipo).toLowerCase()} (registro manual)`;
+    let desconectarUnidades;
     const m = ui.modal({
-      titulo, tamano: 'grande',
+      titulo, tamano: 'grande', alCerrar: () => desconectarUnidades(),
       cuerpo: `
         ${previo ? '<div class="alerta alerta-info mb-3">Se recuperó un borrador sin guardar.</div>' : ''}
         ${d.pago_id ? `<div class="alerta alerta-ok mb-3">Quedará vinculada al pago N° ${esc(d.pago_numero || '')}.</div>` : ''}
@@ -2391,7 +2773,7 @@ const Ordenes = (() => {
           <div class="p-3 rounded-lg border" style="border-color:var(--borde)">
             <label class="check"><input type="checkbox" id="oc-amano" ${d.llenar_a_mano ? 'checked' : ''} aria-describedby="oc-amano-ayuda">
               <span><strong>Planilla para llenar a mano</strong></span></label>
-            <p id="oc-amano-ayuda" class="suave text-xs mt-1">N° de orden, fecha, N° de requisición, número de proceso, unidad solicitante y fecha de emisión salen en blanco para escribirlos a lápiz. Sin fecha, la tasa de cambio y el monto en divisa se imprimen "N/A".</p>
+            <p id="oc-amano-ayuda" class="suave text-xs mt-1">N° de orden, fecha, N° de requisición, número de proceso y fecha de emisión salen en blanco para escribirlos a lápiz. Sin fecha, la tasa de cambio y el monto en divisa se imprimen "N/A".</p>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div data-a-mano><label class="etiqueta" for="oc-num">N° de orden (opcional)</label><input id="oc-num" class="campo num" inputmode="numeric" value="${esc(d.numero || '')}" placeholder="En blanco"></div>
@@ -2399,7 +2781,9 @@ const Ordenes = (() => {
             <div data-a-mano><label class="etiqueta" for="oc-req">N° de requisición</label><input id="oc-req" class="campo" maxlength="40" value="${esc(d.requisicion || '')}"></div>
             <div data-a-mano><label class="etiqueta" for="oc-femi">Fecha de emisión</label><input id="oc-femi" type="date" class="campo" value="${esc(d.fecha_emision || '')}"></div>
             <div class="sm:col-span-2" data-a-mano><label class="etiqueta" for="oc-proc">Número de proceso</label><input id="oc-proc" class="campo" maxlength="60" value="${esc(d.numero_proceso || '')}" placeholder="AMBG-UC-CD-0000-${new Date().getFullYear()}"></div>
-            <div class="sm:col-span-2" data-a-mano><label class="etiqueta" for="oc-unidad">Unidad solicitante</label>
+            <div class="sm:col-span-2">
+              <div class="flex flex-wrap items-center justify-between gap-1"><label class="etiqueta" for="oc-unidad">Unidad solicitante</label>
+                ${App.puede('unidades.agregar') ? '<button type="button" id="oc-agregar-unidad" class="btn btn-chico" aria-haspopup="dialog">Añadir unidad</button>' : ''}</div>
               <input id="oc-unidad" class="campo" list="lista-unidades" value="${esc(d.unidad_solicitante || '')}"><datalist id="lista-unidades">${cat.unidades.map((u) => `<option value="${esc(u)}">`).join('')}</datalist></div>
             <div class="sm:col-span-2">
               <div class="flex flex-wrap items-center justify-between gap-1"><label class="etiqueta" for="oc-ben">Proveedor o beneficiario</label>
@@ -2444,6 +2828,7 @@ const Ordenes = (() => {
         <button class="btn" id="oc-guardar">${ico('save')} Guardar</button><button class="btn btn-prim" id="oc-pdf">${ico('file-check')} Guardar y generar PDF</button>`
     });
     const el = m.el;
+    desconectarUnidades = conectarUnidades(el, cat);
     const items = (d.items && d.items.length ? d.items : [{}]).map((x) => Object.assign({}, x));
 
     function pintarItems() {
@@ -2524,9 +2909,9 @@ const Ordenes = (() => {
     $('#oc-amano', el).addEventListener('change', () => {
       aplicarAMano();
       // Al editar, marcar la casilla vacía datos ya guardados: se avisa (queda constancia en la auditoría).
-      const conDatos = ['#oc-num', '#oc-fecha', '#oc-req', '#oc-proc', '#oc-unidad', '#oc-femi'].some((s) => $(s, el).value.trim());
+      const conDatos = ['#oc-num', '#oc-fecha', '#oc-req', '#oc-proc', '#oc-femi'].some((s) => $(s, el).value.trim());
       if (orden.id && $('#oc-amano', el).checked && conDatos) {
-        ui.toast('Al guardar se dejarán en blanco el N°, las fechas, la requisición, el proceso y la unidad de esta orden.', 'aviso', 8000);
+        ui.toast('Al guardar se dejarán en blanco el N°, las fechas, la requisición y el proceso de esta orden.', 'aviso', 8000);
       }
     });
     excepcion.conectar(el, totales);
@@ -3031,7 +3416,7 @@ App.registrar({ id: 'tasas', titulo: 'Tasa BCV', icono: 'trending-up', permiso: 
 ;
 /**
  * Módulo: Administración (estado, configuración, usuarios, auditoría y migración).
- * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.0.8-beta
+ * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes · v1.1.3-beta
  * © 2026 Soluciones AFFINITY.
  */
 'use strict';
@@ -3039,6 +3424,7 @@ App.registrar({ id: 'tasas', titulo: 'Tasa BCV', icono: 'trending-up', permiso: 
 const Admin = (() => {
   const ROLES = { SUPERADMIN: 'Super Admin', ADMINISTRACION: 'Administración', TESORERIA: 'Tesorería', COMPRAS: 'Compras', CONSULTA: 'Consulta' };
   const PESTANAS = [['sistema', 'Sistema'], ['entorno', 'Entorno de pruebas'], ['config', 'Configuración'], ['usuarios', 'Usuarios'], ['auditoria', 'Auditoría'], ['migracion', 'Migración']];
+  const ESTADOS_ACCESO = { GOOGLE: 'Google', PENDIENTE: 'Primer ingreso pendiente', ACTIVO: 'Usuario y contraseña', RESTABLECER: 'Restablecimiento pendiente' };
 
   async function render(cont, p) {
     const actual = PESTANAS.some(([k]) => k === p.tab) ? p.tab : 'sistema';
@@ -3152,6 +3538,7 @@ const Admin = (() => {
   async function configuracion(panel) {
     const lista = await api('admin.config');
     const valor = (k) => (lista.find((c) => c.clave === k) || {}).valor;
+    let revisionUnidades = lista.find((c) => c.clave === 'unidades')?.revision_unidades;
     const seccion = (clave, titulo, cuerpo, ayuda) => `<form class="tarjeta p-4" data-clave="${clave}" novalidate>
       <h2 class="font-semibold mb-1">${titulo}</h2>${ayuda ? `<p class="suave text-sm mb-3">${ayuda}</p>` : '<div class="mb-2"></div>'}${cuerpo}
       <div class="mt-3 text-right"><button class="btn btn-prim btn-chico" type="submit">Guardar</button></div></form>`;
@@ -3203,15 +3590,68 @@ const Admin = (() => {
     $$('form[data-clave]', panel).forEach((f) => f.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const btn = $('button[type=submit]', f);
+      const clave = f.dataset.clave;
       ui.ocupado(btn, true);
       try {
-        await api('admin.guardarConfig', { clave: f.dataset.clave, valor: lectores[f.dataset.clave]() }, { escritura: true });
-        ui.toast('Configuración guardada. Los usuarios la verán al recargar.', 'exito');
-      } catch (e) { ui.error(e); } finally { ui.ocupado(btn, false); }
+        const resultado = await api('admin.guardarConfig', {
+          clave, valor: lectores[clave](),
+          revision_unidades: clave === 'unidades' ? revisionUnidades : undefined
+        }, { escritura: true });
+        if (clave === 'unidades') {
+          revisionUnidades = resultado.revision_unidades;
+          App.estado.catalogos.unidades = resultado.valor;
+          $('#unidades', f).value = resultado.valor.join('\n');
+          ui.toast('Lista compartida de unidades guardada.', 'exito');
+        } else {
+          ui.toast('Configuración guardada. Los usuarios la verán al recargar.', 'exito');
+        }
+      } catch (e) {
+        if (clave === 'unidades' && e.codigo === 'CONFLICTO' && e.detalle?.revision_unidades) {
+          const revisar = await ui.confirmar({
+            titulo: 'La lista de unidades cambió',
+            mensaje: `<p>Compare su borrador con la lista que se acaba de guardar. Puede conservar su borrador para ajustarlo antes de volver a guardar.</p>
+              <pre class="whitespace-pre-wrap mt-3">${esc(e.detalle.unidades.join('\n'))}</pre>`,
+            textoBoton: 'Conservar y revisar borrador'
+          });
+          if (revisar) revisionUnidades = e.detalle.revision_unidades;
+        } else ui.error(e);
+      } finally { ui.ocupado(btn, false); }
     }));
   }
 
   /* ---------- Usuarios ---------- */
+  function nombreCompleto(u) {
+    return [u.nombre, u.apellido].filter(Boolean).join(' ');
+  }
+
+  function correoAnterior(u) {
+    const email = u.email || '';
+    return email.endsWith('@usuarios.erpguanipa.invalid') ? '' : email;
+  }
+
+  function mostrarClaveTemporal(datos, alCerrar) {
+    const m = ui.modal({
+      titulo: 'Clave temporal de acceso',
+      cuerpo: `<p class="mb-3">Entregue estos datos por un canal privado. La persona elegirá su contraseña al entrar. Esta clave temporal solo se muestra aquí.</p>
+        <p class="text-sm mb-2">Usuario <strong>${esc(datos.usuario)}</strong></p>
+        <label class="etiqueta" for="u-clave-temporal">Clave temporal</label>
+        <input id="u-clave-temporal" class="campo font-mono" value="${esc(datos.clave_temporal)}" readonly autocomplete="off">
+        <p class="suave text-sm mt-2">Vence el ${esc(fmt.fechaHora(datos.vencimiento))}.</p>`,
+      pie: '<button type="button" class="btn" id="u-copiar-clave">Copiar clave</button><button type="button" class="btn btn-prim" data-cerrar>Cerrar</button>',
+      alCerrar
+    });
+    $('#u-copiar-clave', m.el).addEventListener('click', async () => {
+      const campo = $('#u-clave-temporal', m.el);
+      try {
+        await navigator.clipboard.writeText(campo.value);
+        ui.toast('Clave copiada.', 'exito');
+      } catch (e) {
+        campo.select();
+        ui.toast('La clave está seleccionada para que pueda copiarla.', 'info');
+      }
+    });
+  }
+
   async function usuarios(panel) {
     const [lista, solicitudes] = await Promise.all([api('admin.usuarios'), api('admin.solicitudes')]);
     const pendientes = solicitudes.filter((x) => x.estado === 'PENDIENTE');
@@ -3236,10 +3676,14 @@ const Admin = (() => {
       </div>
       <div class="flex mb-3"><p class="suave text-sm mr-auto">Solo las cuentas registradas aquí pueden entrar. Los usuarios no se borran: se desactivan.</p>
       <button class="btn btn-prim" id="u-nuevo">${ico('user-plus')} Nuevo usuario</button></div>
-      <div class="tarjeta tabla-env"><table class="tabla"><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Dirección</th><th>Último acceso</th><th>Estado</th><th></th></tr></thead><tbody>
-      ${lista.map((u) => `<tr><td class="font-medium">${esc(u.nombre)}</td><td>${esc(u.email)}</td><td>${esc(u.rol_nombre)}</td><td class="text-xs">${esc(u.direccion)}</td>
+      <div class="tarjeta tabla-env"><table class="tabla"><thead><tr><th>Nombre y apellido</th><th>Usuario</th><th>Correo de Google</th><th>Rol</th><th>Dirección</th><th>Último acceso</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+      ${lista.map((u) => `<tr><td class="font-medium">${esc(nombreCompleto(u))}</td>
+        <td>${esc(u.login_usuario || '—')}<div class="suave text-xs">${esc(ESTADOS_ACCESO[u.acceso_local] || '')}</div></td>
+        <td>${esc(correoAnterior(u) || '—')}</td><td>${esc(u.rol_nombre)}</td><td class="text-xs">${esc(u.direccion)}</td>
         <td class="text-xs">${fmt.fechaHora(u.ultimo_acceso) || '—'}</td><td>${u.activo ? '<span class="pill pill-ok">Activo</span>' : '<span class="pill pill-neutro">Inactivo</span>'}</td>
-        <td><button class="btn btn-ico" data-id="${u.id}" aria-label="Editar ${esc(u.nombre)}">${ico('pencil')}</button></td></tr>`).join('')}
+        <td class="whitespace-nowrap"><button type="button" class="btn btn-ico" data-id="${esc(u.id)}" aria-label="Editar ${esc(nombreCompleto(u))}">${ico('pencil')}</button>
+          ${u.activo && u.login_usuario ? `<button type="button" class="btn btn-chico" data-clave-temporal="${esc(u.id)}">${u.acceso_local === 'GOOGLE' ? 'Generar clave temporal' : 'Restablecer acceso'}</button>` : ''}
+          ${u.activo && u.acceso_local === 'ACTIVO' ? `<button type="button" class="btn btn-chico" data-cerrar-sesiones="${esc(u.id)}">Cerrar sesiones</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div>
       <div class="tarjeta p-4 mt-3 text-sm"><h2 class="font-semibold mb-1">Qué puede hacer cada rol</p>
         <ul class="list-disc pl-5 space-y-1">
@@ -3251,8 +3695,12 @@ const Admin = (() => {
       const m = ui.modal({
         titulo: u.id ? 'Editar usuario' : 'Nuevo usuario',
         cuerpo: `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div class="sm:col-span-2"><label class="etiqueta" for="u-email">Correo de Google</label><input id="u-email" type="email" class="campo" value="${esc(u.email || '')}"></div>
-          <div><label class="etiqueta" for="u-nombre">Nombre</label><input id="u-nombre" class="campo" value="${esc(u.nombre || '')}"></div>
+          ${!u.id || correoAnterior(u) ? `<div class="sm:col-span-2"><label class="etiqueta" for="u-email">Correo de Google</label><input id="u-email" type="email" class="campo" value="${esc(correoAnterior(u))}" ${u.id ? 'readonly' : ''}>
+            <p class="suave text-xs mt-1">${u.id ? 'Identifica esta cuenta en el historial.' : 'Déjelo vacío para una cuenta que usará usuario y contraseña.'}</p></div>` : ''}
+          <div><label class="etiqueta" for="u-nombre">Nombre</label><input id="u-nombre" class="campo" maxlength="100" value="${esc(u.nombre || '')}"></div>
+          <div><label class="etiqueta" for="u-apellido">Apellido</label><input id="u-apellido" class="campo" maxlength="100" value="${esc(u.apellido || '')}"></div>
+          <div><label class="etiqueta" for="u-login">Nombre de usuario</label><input id="u-login" class="campo" maxlength="40" autocomplete="off" autocapitalize="none" value="${esc(u.login_usuario || '')}">
+            <p class="suave text-xs mt-1">Letras sin acento, números, punto, guion o guion bajo.</p></div>
           <div><label class="etiqueta" for="u-rol">Rol</label><select id="u-rol" class="campo">${ui.opciones(Object.keys(ROLES).map((k) => ({ valor: k, texto: ROLES[k] })), u.rol || 'CONSULTA')}</select></div>
           <div class="sm:col-span-2"><label class="etiqueta" for="u-dir">Dirección</label><input id="u-dir" class="campo" list="dirs" value="${esc(u.direccion || '')}"><datalist id="dirs">${App.estado.catalogos.unidades.map((x) => `<option value="${esc(x)}">`).join('')}</datalist></div>
           <label class="check sm:col-span-2"><input type="checkbox" id="u-activo" ${u.activo !== false ? 'checked' : ''}><span>Activo</span></label></div>`,
@@ -3262,7 +3710,16 @@ const Admin = (() => {
         const btn = ev.currentTarget;
         ui.ocupado(btn, true);
         try {
-          await api('admin.guardarUsuario', { id: u.id, email: $('#u-email', m.el).value, nombre: $('#u-nombre', m.el).value, rol: $('#u-rol', m.el).value, direccion: $('#u-dir', m.el).value, activo: $('#u-activo', m.el).checked }, { escritura: true });
+          await api('admin.guardarUsuario', {
+            id: u.id,
+            email: u.id ? undefined : $('#u-email', m.el).value,
+            nombre: $('#u-nombre', m.el).value,
+            apellido: $('#u-apellido', m.el).value,
+            login_usuario: $('#u-login', m.el).value,
+            rol: $('#u-rol', m.el).value,
+            direccion: $('#u-dir', m.el).value,
+            activo: $('#u-activo', m.el).checked
+          }, { escritura: true });
           m.cerrar(); ui.toast('Usuario guardado.', 'exito'); App.navegar();
         } catch (e) { ui.error(e); } finally { ui.ocupado(btn, false); }
       });
@@ -3292,6 +3749,39 @@ const Admin = (() => {
       } catch (e) { ui.error(e); }
     }));
     $$('[data-id]', panel).forEach((b) => b.addEventListener('click', () => abrir(lista.find((u) => u.id === b.dataset.id))));
+    $$('[data-clave-temporal]', panel).forEach((b) => b.addEventListener('click', async () => {
+      const u = lista.find((fila) => fila.id === b.dataset.claveTemporal);
+      ui.ocupado(b, true);
+      try {
+        const aceptado = await ui.confirmar({
+          titulo: 'Emitir una clave temporal',
+          mensaje: `Se emitirá una clave de un solo uso para <strong>${esc(u.login_usuario)}</strong> y se cerrarán sus sesiones de acceso local vigentes.`,
+          textoBoton: 'Emitir clave'
+        });
+        if (!aceptado) return;
+        if (!window.crypto || typeof window.crypto.getRandomValues !== 'function') {
+          throw new Error('Abra el módulo por HTTPS en un navegador actualizado para generar la clave.');
+        }
+        const bytes = window.crypto.getRandomValues(new Uint8Array(32));
+        const semilla = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+        const datos = await api('admin.emitirClaveTemporal', { id: u.id, semilla }, { escritura: true, sinReintentos: true });
+        mostrarClaveTemporal(datos, () => setTimeout(() => { if (panel.isConnected) App.navegar(); }, 0));
+      } catch (e) { ui.error(e); } finally { ui.ocupado(b, false); }
+    }));
+    $$('[data-cerrar-sesiones]', panel).forEach((b) => b.addEventListener('click', async () => {
+      const u = lista.find((fila) => fila.id === b.dataset.cerrarSesiones);
+      ui.ocupado(b, true);
+      try {
+        const aceptado = await ui.confirmar({
+          titulo: 'Cerrar sesiones',
+          mensaje: `Se cerrarán las sesiones de ${esc(u.login_usuario)} abiertas con usuario y contraseña.`,
+          textoBoton: 'Cerrar sesiones'
+        });
+        if (!aceptado) return;
+        const r = await api('admin.cerrarSesiones', { id: u.id }, { escritura: true, sinReintentos: true });
+        ui.toast(r.cerradas ? 'Sesiones cerradas.' : 'La cuenta no tenía sesiones abiertas.', 'exito');
+      } catch (e) { ui.error(e); } finally { ui.ocupado(b, false); }
+    }));
   }
 
   /* ---------- Auditoría ---------- */

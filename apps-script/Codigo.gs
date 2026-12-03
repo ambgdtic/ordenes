@@ -1257,7 +1257,7 @@ function autorizarCorreo() {
 
 const APP = {
   nombre: 'ERP Guanipa · Órdenes',
-  version: '1.1.3-beta',
+  version: '1.1.4-beta',
   zona: 'America/Caracas',
   nombreLibro: 'ERP Guanipa - Base de Datos',
   nombreCarpetaRaiz: 'ERP Guanipa - Documentos'
@@ -1318,22 +1318,38 @@ const BANCOS = {
 
 const PERMISOS_OPERATIVOS = ['ver', 'pagos.editar', 'pagos.importar', 'op.generar', 'op.anular', 'oc.editar', 'oc.anular',
   'beneficiarios.editar', 'tasas.editar'];
+const CONSULTA_COMPLETA = ['ver', 'panel.ver', 'detalle.ver', 'tasas.ver', 'oc.imprimir', 'op.imprimir'];
 
 const ROLES = {
-  SUPERADMIN: { nombre: 'Super Admin', permisos: ['*'] },
+  SUPERADMIN: { nombre: 'Superadmin', permisos: ['*'] },
+  DIRECTOR: { nombre: 'Director', permisos: [...CONSULTA_COMPLETA, 'configuracion.ver', 'auditoria.ver', 'ordenes.exportar'] },
+  COORDINADOR: {
+    nombre: 'Coordinador',
+    permisos: [...CONSULTA_COMPLETA, 'pagos.crear', 'pagos.editar', 'pagos.corregir', 'pagos.importar', 'op.generar', 'op.anular',
+      'oc.crear', 'oc.editar', 'oc.anular', 'beneficiarios.crear', 'beneficiarios.editar', 'unidades.agregar']
+  },
+  APOYO: {
+    nombre: 'Apoyo',
+    permisos: ['ver', 'resumen.reducido', 'pagos.crear', 'oc.crear', 'oc.imprimir', 'beneficiarios.crear']
+  },
+  AUDITOR: { nombre: 'Auditor', permisos: ['ver', 'panel.ver', 'resumen.reducido'] }
+};
+
+// Los permisos anteriores se conservan en fichas pendientes de asignación por TI.
+const ROLES_ANTERIORES = {
   ADMINISTRACION: {
     nombre: 'Administración',
-    permisos: PERMISOS_OPERATIVOS
+    permisos: [...CONSULTA_COMPLETA, ...PERMISOS_OPERATIVOS, 'pagos.crear', 'pagos.numero', 'oc.crear', 'beneficiarios.crear']
   },
   TESORERIA: {
     nombre: 'Tesorería',
-    permisos: PERMISOS_OPERATIVOS
+    permisos: [...CONSULTA_COMPLETA, ...PERMISOS_OPERATIVOS, 'pagos.crear', 'pagos.numero', 'oc.crear', 'beneficiarios.crear']
   },
   COMPRAS: {
     nombre: 'Compras',
-    permisos: ['ver', 'oc.editar', 'beneficiarios.editar']
+    permisos: [...CONSULTA_COMPLETA, 'oc.crear', 'oc.editar', 'beneficiarios.crear', 'beneficiarios.editar']
   },
-  CONSULTA: { nombre: 'Consulta', permisos: ['ver'] }
+  CONSULTA: { nombre: 'Consulta', permisos: CONSULTA_COMPLETA }
 };
 
 // Porcentajes y bases tomados de la plantilla vigente. Validar con Administración y Hacienda.
@@ -1838,7 +1854,7 @@ const ESQUEMA = {
   Config: [['clave', 't'], ['valor', 'j'], ['descripcion', 't']],
   Usuarios: [
     ['email', 't'], ['nombre', 't'], ['rol', 't'], ['direccion', 't'], ['activo', 'b'], ['ultimo_acceso', 't'],
-    ['login_usuario', 't'], ['apellido', 't']
+    ['login_usuario', 't'], ['apellido', 't'], ['google_retirado', 'b']
   ],
   Tasas: [['fecha', 'f'], ['tasa', 'n', '#,##0.0000'], ['fuente', 't']],
   Beneficiarios: [
@@ -2337,21 +2353,23 @@ function autenticar(token) {
   if (!sePermiteGoogleDeTransicion(usuario)) {
     throw new ErrorApp('La cuenta ya tiene acceso con nombre de usuario y contraseña.', 'USAR_ACCESO_LOCAL');
   }
-  // Migración transparente: cuentas guardadas con el código anterior ADMIN pasan a SUPERADMIN.
-  if (usuario.rol === 'ADMIN') {
-    usuario.rol = 'SUPERADMIN';
-    try { db.actualizar('Usuarios', usuario.id, { rol: 'SUPERADMIN' }, 'sistema'); } catch (e) {}
-  }
-  return usuario;
+  return { ...usuario, rol: normalizarRol(usuario.rol) };
 }
 
 function normalizarRol(rol) {
   return rol === 'ADMIN' ? 'SUPERADMIN' : String(rol || '');
 }
 
+function definicionRol(rol) {
+  const codigo = normalizarRol(rol);
+  if (Object.prototype.hasOwnProperty.call(ROLES, codigo)) return ROLES[codigo];
+  if (Object.prototype.hasOwnProperty.call(ROLES_ANTERIORES, codigo)) return ROLES_ANTERIORES[codigo];
+  return null;
+}
+
 function permisosDeRol(rol) {
-  const r = normalizarRol(rol);
-  return ROLES[r] ? ROLES[r].permisos : [];
+  const definicion = definicionRol(rol);
+  return definicion ? definicion.permisos : [];
 }
 
 function tienePermiso(usuario, permiso) {
@@ -2646,6 +2664,7 @@ function adminCerrarSesionesLocales(datos, administrador) {
 }
 
 function sePermiteGoogleDeTransicion(usuario) {
+  if (usuario.google_retirado) return false;
   const cuenta = leerAccesoLocal(usuario.id);
   if (!(cuenta && cuenta.localActivado)) return true;
   if (normalizarRol(usuario.rol) !== 'SUPERADMIN' || Number(propiedad(ACCESO_LOCAL.recuperacion)) <= Date.now()) return false;
@@ -2658,7 +2677,7 @@ function habilitarRecuperacionGoogleSuperAdmin() {
   const email = String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
   return db.conBloqueo(() => {
     const propietario = email && usuarioPorEmail(email);
-    if (!propietario || !propietario.activo || normalizarRol(propietario.rol) !== 'SUPERADMIN') {
+    if (!propietario || !propietario.activo || propietario.google_retirado || normalizarRol(propietario.rol) !== 'SUPERADMIN') {
       throw new ErrorApp('La cuenta ejecutora debe ser dueña de la implementación y Super Admin activo.', 'SIN_PERMISO');
     }
     const hasta = Date.now() + 60 * 60 * 1000;
@@ -2683,65 +2702,70 @@ function rutasApi() {
     'auth.cambiarTemporal': { fn: cambiarClaveTemporal, publica: true },
     'auth.cerrar': { fn: cerrarAccesoLocal, publica: true },
     'sesion.iniciar': { fn: sesionIniciar, permiso: 'ver' },
-    'panel.resumen': { fn: panelResumen, permiso: 'ver', cache: true },
+    'panel.resumen': { fn: panelResumen, permiso: 'panel.ver', cache: true },
 
     'pagos.listar': { fn: pagosListar, permiso: 'ver', cache: true },
-    'pagos.obtener': { fn: pagosObtener, permiso: 'ver', cache: true },
+    'pagos.obtener': { fn: pagosObtener, permiso: 'detalle.ver', cache: true },
     'pagos.guardar': { fn: pagosGuardar, permiso: 'pagos.editar', escritura: true },
-    'pagos.crear': { fn: pagosCrear, permiso: 'pagos.editar', escritura: true },
+    'pagos.crear': { fn: pagosCrear, permiso: 'pagos.crear', escritura: true },
     'pagos.anular': { fn: pagosAnular, permiso: 'op.anular', escritura: true },
     'pagos.reactivar': { fn: pagosReactivar, permiso: 'admin', escritura: true },
     'pagos.recalcularTasa': { fn: pagosRecalcularTasa, permiso: 'pagos.editar', escritura: true },
 
     'conciliacion.analizar': { fn: conciliacionAnalizar, permiso: 'pagos.importar' },
     'conciliacion.confirmar': { fn: conciliacionConfirmar, permiso: 'pagos.importar', escritura: true },
-    'conciliacion.historial': { fn: conciliacionHistorial, permiso: 'ver', cache: true },
+    'conciliacion.historial': { fn: conciliacionHistorial, permiso: 'detalle.ver', cache: true },
     'conciliacion.ejemplo': { fn: conciliacionEjemplo, permiso: 'pagos.importar' },
 
-    'op.calcular': { fn: opCalcular, permiso: 'ver' },
-    'op.sugerir': { fn: opSugerir, permiso: 'ver' },
+    'op.calcular': { fn: opCalcular, permiso: 'detalle.ver' },
+    'op.sugerir': { fn: opSugerir, permiso: 'detalle.ver' },
     'op.guardar': { fn: opGuardar, permiso: 'op.generar', escritura: true },
-    'op.vista': { fn: opVista, permiso: 'ver', cache: true },
+    'op.vista': { fn: opVista, permiso: 'op.imprimir', cache: true },
     'op.pdf': { fn: opPdf, permiso: 'op.generar', escritura: true },
     'op.emitirLote': { fn: (datos, usuario) => emitirLoteOrdenes(datos, usuario, true), permiso: 'op.generar', escritura: true, reintentoPropio: true },
 
     'oc.listar': { fn: ocListar, permiso: 'ver', cache: true },
     'oc.unidades': { fn: ocUnidades, permiso: 'ver' },
     'oc.agregarUnidad': { fn: ocAgregarUnidad, permiso: 'unidades.agregar', escritura: true },
-    'oc.obtener': { fn: ocObtener, permiso: 'ver', cache: true },
-    'oc.prellenarDesdePago': { fn: ocPrellenarDesdePago, permiso: 'ver' },
-    'oc.guardar': { fn: ocGuardar, permiso: 'oc.editar', escritura: true },
+    'oc.obtener': { fn: ocObtener, permiso: 'detalle.ver', cache: true },
+    'oc.prellenarDesdePago': { fn: ocPrellenarDesdePago, permiso: 'detalle.ver' },
+    'oc.guardar': { fn: ocGuardar, permiso: (datos) => datos.id ? 'oc.editar' : 'oc.crear', escritura: true },
     'oc.anular': { fn: ocAnular, permiso: 'oc.anular', escritura: true },
-    'oc.vista': { fn: ocVista, permiso: 'ver', cache: true },
-    'oc.vistaPrevia': { fn: ocVistaPrevia, permiso: 'ver' },
+    'oc.vista': { fn: ocVista, permiso: 'oc.imprimir', cache: true },
+    'oc.vistaPrevia': { fn: (datos, usuario) => {
+      exigirPermiso(usuario, datos.id || tienePermiso(usuario, 'detalle.ver') ? 'detalle.ver' : 'oc.crear');
+      return ocVistaPrevia(datos, usuario);
+    }, permiso: 'ver' },
     'oc.pdf': { fn: ocPdf, permiso: 'oc.editar', escritura: true },
     'oc.emitirLote': { fn: (datos, usuario) => emitirLoteOrdenes(datos, usuario, false), permiso: 'oc.editar', escritura: true, reintentoPropio: true },
 
     'beneficiarios.listar': { fn: beneficiariosListar, permiso: 'ver', cache: true },
     'beneficiarios.buscar': { fn: beneficiariosBuscar, permiso: 'ver' },
-    'beneficiarios.guardar': { fn: beneficiariosGuardar, permiso: 'beneficiarios.editar', escritura: true },
-    'beneficiarios.detalle': { fn: beneficiariosDetalle, permiso: 'ver', cache: true },
+    'beneficiarios.guardar': { fn: beneficiariosGuardar, permiso: (datos) => datos.id ? 'beneficiarios.editar' : 'beneficiarios.crear', escritura: true },
+    'beneficiarios.detalle': { fn: beneficiariosDetalle, permiso: 'detalle.ver', cache: true },
     'beneficiarios.importar': { fn: beneficiariosImportar, permiso: 'beneficiarios.editar', escritura: true },
 
-    'tasas.listar': { fn: tasasListar, permiso: 'ver', cache: true },
+    'tasas.listar': { fn: tasasListar, permiso: 'tasas.ver', cache: true },
     'tasas.consultar': { fn: tasasConsultar, permiso: 'ver' },
     'tasas.sincronizar': { fn: tasasSincronizar, permiso: 'tasas.editar', escritura: true },
     'tasas.guardarManual': { fn: tasasGuardarManual, permiso: 'tasas.editar', escritura: true },
     'tasas.importarTexto': { fn: tasasImportarTexto, permiso: 'tasas.editar', escritura: true },
     'tasas.importarHistoricoApi': { fn: tasasImportarHistoricoApi, permiso: 'tasas.editar', escritura: true },
 
-    'admin.config': { fn: adminConfig, permiso: 'admin' },
+    'admin.config': { fn: configuracionSegunPerfil, permiso: 'configuracion.ver' },
     'admin.guardarConfig': { fn: adminGuardarConfig, permiso: 'admin', escritura: true },
     'admin.usuarios': { fn: adminUsuarios, permiso: 'admin' },
     'admin.guardarUsuario': { fn: adminGuardarUsuario, permiso: 'admin', escritura: true },
     'admin.emitirClaveTemporal': { fn: adminEmitirClaveTemporal, permiso: 'admin', escritura: true, reintentoPropio: true },
     'admin.cerrarSesiones': { fn: adminCerrarSesionesLocales, permiso: 'admin', escritura: true, reintentoPropio: true },
+    'admin.retirarGoogle': { fn: adminRetirarGoogle, permiso: 'admin', escritura: true },
     'admin.solicitudes': { fn: adminSolicitudes, permiso: 'admin' },
     'admin.resolverSolicitud': { fn: adminResolverSolicitud, permiso: 'admin', escritura: true },
-    'admin.auditoria': { fn: adminAuditoria, permiso: 'admin' },
+    'admin.auditoria': { fn: adminAuditoria, permiso: 'auditoria.ver' },
     'admin.estado': { fn: adminEstado, permiso: 'admin' },
     'admin.migrar': { fn: adminMigrar, permiso: 'admin', escritura: true },
     'admin.respaldar': { fn: adminRespaldar, permiso: 'admin', escritura: true },
+    'ordenes.exportar': { fn: ordenesExportar, permiso: 'ordenes.exportar' },
 
     'entorno.estado': { fn: entornoEstadoApi, permiso: 'admin' },
     'entorno.crear': { fn: entornoCrearApi, permiso: 'admin', escritura: true },
@@ -2773,20 +2797,23 @@ function doPost(e) {
  * vigente de los datos, y se guardan en CacheService para no releer las hojas.
  */
 function ejecutarAccion(accion, datos, token, idSolicitud) {
-  const ruta = rutasApi()[accion];
-  if (!ruta) throw new ErrorApp(`Acción no reconocida: ${accion}`, 'ACCION');
+  const rutas = rutasApi();
+  if (!Object.prototype.hasOwnProperty.call(rutas, accion)) throw new ErrorApp(`Acción no reconocida: ${accion}`, 'ACCION');
+  const ruta = rutas[accion];
   if (ruta.publica) {
     if (!propiedad('DB_ID')) throw new ErrorApp('El sistema aún no está instalado.', 'NO_INSTALADO');
     return { datos: ruta.fn(datos, token) };
   }
   instalarSiFalta(token);
   const usuario = autenticar(token);
-  exigirPermiso(usuario, ruta.permiso);
+  exigirPermiso(usuario, typeof ruta.permiso === 'function' ? ruta.permiso(datos) : ruta.permiso);
+  const perfil = `${APP.version}:${normalizarRol(usuario.rol)}`;
   const versionCliente = datos._version;
   delete datos._version;
 
   if (ruta.cache) {
-    const v = db.version();
+    // Una respuesta con datos protegidos solo puede reutilizarse dentro del mismo perfil.
+    const v = `${db.version()}:${perfil}`;
     if (versionCliente && versionCliente === v) return { __sinCambios: true, v };
     const clave = 'resp_' + hashTexto(db.entorno() + '|' + v + '|' + accion + '|' + JSON.stringify(datos)).substring(0, 48);
     const guardada = leerCacheGrande(clave);
@@ -2800,14 +2827,20 @@ function ejecutarAccion(accion, datos, token, idSolicitud) {
     ? 'req_' + hashTexto(JSON.stringify([accion.startsWith('entorno.') ? 'entorno' : db.entorno(), usuario.email, accion, idSolicitud])) : '';
   if (claveReintento) {
     const previa = CacheService.getScriptCache().get(claveReintento);
-    if (previa) return { datos: JSON.parse(previa) };
+    if (previa) {
+      const guardada = JSON.parse(previa);
+      if (!guardada || guardada.perfil !== perfil) {
+        throw new ErrorApp('Esta solicitud corresponde a otra versión o perfil. Revise el registro antes de volver a guardar.', 'ESTADO');
+      }
+      return { datos: guardada.resultado };
+    }
   }
-  const resultado = ruta.fn(datos, usuario);
+  const resultado = ruta.fn(datos, usuario, token);
   if (claveReintento) {
-    const texto = JSON.stringify(resultado === undefined ? null : resultado);
+    const texto = JSON.stringify({ perfil, resultado: resultado === undefined ? null : resultado });
     if (texto.length < 90000) CacheService.getScriptCache().put(claveReintento, texto, 21600);
   }
-  return { datos: resultado === undefined ? null : resultado, v: ruta.escritura ? db.version() : undefined };
+  return { datos: resultado === undefined ? null : resultado, v: ruta.escritura ? `${db.version()}:${perfil}` : undefined };
 }
 
 /** CacheService admite 100 KB por clave: las respuestas grandes se parten en trozos. */
@@ -2901,7 +2934,7 @@ function notificarFaltaPermiso(accion, error) {
 
 function respuestaError(error, accion) {
   const esApp = error && error.name === 'ErrorApp';
-  if (accion.startsWith('auth.') || accion === 'admin.emitirClaveTemporal' || accion === 'admin.cerrarSesiones') {
+  if (accion.startsWith('auth.') || accion === 'admin.emitirClaveTemporal' || accion === 'admin.cerrarSesiones' || accion === 'admin.retirarGoogle') {
     // Los errores nativos de credenciales pueden incluir detalles de argumentos.
     return {
       ok: false,
@@ -2932,13 +2965,25 @@ function respuestaJson(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
-function sesionIniciar(datos, usuario) {
-  db.actualizar('Usuarios', usuario.id, { ultimo_acceso: ahoraISO() }, usuario.email);
+function sesionIniciar(datos, usuario, token) {
+  usuario = db.conBloqueo(() => {
+    db.olvidar('Usuarios');
+    const actual = db.porId('Usuarios', usuario.id);
+    if (!actual || !actual.activo) throw new ErrorApp('La cuenta está desactivada.', 'NO_AUTORIZADO');
+    if (token.startsWith('ol_')) usuarioAutenticadoLocal(token);
+    else if (!sePermiteGoogleDeTransicion(actual)) {
+      throw new ErrorApp('Ingrese con su nombre de usuario y contraseña.', 'USAR_ACCESO_LOCAL');
+    }
+    exigirPermiso(actual, 'ver');
+    db.actualizar('Usuarios', actual.id, { ultimo_acceso: ahoraISO() }, actual.email);
+    return { ...actual, rol: normalizarRol(actual.rol) };
+  });
   const cfg = config.todo();
+  const detalle = tienePermiso(usuario, 'detalle.ver');
   return {
     usuario: {
-      email: usuario.email, nombre: [usuario.nombre, usuario.apellido].filter(Boolean).join(' '), rol: usuario.rol,
-      rol_nombre: ROLES[usuario.rol] ? ROLES[usuario.rol].nombre : usuario.rol,
+      id: usuario.id, email: usuario.email, nombre: [usuario.nombre, usuario.apellido].filter(Boolean).join(' '), rol: usuario.rol,
+      rol_nombre: definicionRol(usuario.rol)?.nombre || usuario.rol,
       direccion: usuario.direccion, permisos: permisosDeRol(usuario.rol)
     },
     sistema: { nombre: APP.nombre, version: APP.version, entorno: db.entorno() },
@@ -2946,15 +2991,17 @@ function sesionIniciar(datos, usuario) {
     catalogos: {
       categorias: cfg.categorias,
       unidades: cfg.unidades,
-      retenciones: cfg.retenciones,
       iva_pct: cfg.iva_pct,
       bancos: BANCOS,
       firmas_oc: cfg.firmas_oc,
       institucion: cfg.institucion,
-      tolerancia_diferencia: toleranciaCuadreOP(),
-      umbral_fondo_negro: umbralFondoNegro(),
-      categorias_sin_factura: CATEGORIAS_SIN_FACTURA,
-      orden_retenciones: ORDEN_RETENCIONES_FORMULARIO
+      ...(detalle ? {
+        retenciones: cfg.retenciones,
+        tolerancia_diferencia: toleranciaCuadreOP(),
+        umbral_fondo_negro: umbralFondoNegro(),
+        categorias_sin_factura: CATEGORIAS_SIN_FACTURA,
+        orden_retenciones: ORDEN_RETENCIONES_FORMULARIO
+      } : {})
     },
     tasa_hoy: tasaParaFecha(hoyISO())
   };
@@ -3451,7 +3498,7 @@ function validarBeneficiario(datos) {
 }
 
 /** Crea o actualiza el beneficiario a partir de un pago. No pisa datos válidos con datos peores. */
-function sincronizarBeneficiarioDesdePago(pago, usuario) {
+function sincronizarBeneficiarioDesdePago(pago, usuario, soloAlta) {
   const tipo = normalizarTipoDoc(pago.tipo_doc);
   const doc = normalizarDocumento(tipo, pago.documento);
   const nombre = normalizarNombre(pago.beneficiario);
@@ -3467,6 +3514,7 @@ function sincronizarBeneficiarioDesdePago(pago, usuario) {
       estado_cuenta: estadoCuenta(cuenta), alias: '', activo: true
     }, usuario);
   }
+  if (soloAlta) return existente;
   const cambios = {};
   if (cuentaValida(cuenta) && soloDigitos(existente.cuenta) !== cuenta) {
     Object.assign(cambios, { cuenta: formatearCuenta(cuenta), banco_codigo: codigoBanco(cuenta), banco: nombreBanco(cuenta), estado_cuenta: 'VÁLIDO' });
@@ -3521,11 +3569,15 @@ function conProblemas(b) {
 
 /* ---------- API ---------- */
 
-function beneficiariosListar(datos) {
+function beneficiariosListar(datos, usuario) {
   const texto = normalizarTexto(datos.texto);
   const estado = datos.estado_cuenta || datos.estado || '';
   const pagina = Math.max(1, Number(datos.pagina) || 1);
   const porPagina = Math.min(Math.max(10, Number(datos.por_pagina) || 100), 500);
+  if (!tienePermiso(usuario, 'detalle.ver')) {
+    const lista = beneficiariosPorNombre(texto);
+    return { total: lista.length, pagina, por_pagina: porPagina, registros: lista.slice((pagina - 1) * porPagina, pagina * porPagina) };
+  }
   const activos = db.leer('Beneficiarios').filter((b) => b.activo !== false).map(conProblemas);
   let lista = activos;
   if (texto) {
@@ -3544,8 +3596,11 @@ function beneficiariosListar(datos) {
   };
 }
 
-function beneficiariosBuscar(datos) {
+function beneficiariosBuscar(datos, usuario) {
   const texto = normalizarTexto(datos.texto);
+  if (!tienePermiso(usuario, 'detalle.ver')) {
+    return texto.length < 2 ? [] : beneficiariosPorNombre(texto).slice(0, 12);
+  }
   const activos = db.leer('Beneficiarios').filter((b) => b.activo !== false);
   const sugerir = (b) => Object.assign(conProblemas(b), { categoria_sugerida: categoriaSugerida(b.tipo_doc, b.documento) });
   if (!texto) {
@@ -3565,11 +3620,14 @@ function beneficiariosBuscar(datos) {
 }
 
 function beneficiariosGuardar(datos, usuario) {
-  const limpio = validarBeneficiario(datos);
+  const soloAlta = !tienePermiso(usuario, 'beneficiarios.editar');
+  const { tipo_doc, documento, nombre } = datos;
+  const limpio = validarBeneficiario(soloAlta ? { tipo_doc, documento, nombre } : datos);
   return db.conBloqueo(() => {
     const duplicado = db.primero('Beneficiarios', (b) => b.tipo_doc === limpio.tipo_doc &&
       mismoDocumento(b.tipo_doc, b.documento, limpio.tipo_doc, limpio.documento) && b.id !== datos.id);
     if (duplicado) {
+      if (soloAlta) throw new ErrorApp('No se pudo registrar un beneficiario nuevo con los datos ingresados.', 'DUPLICADO');
       if (!datos.id && datos.reutilizar_existente === true && duplicado.activo !== false) {
         return Object.assign(conProblemas(duplicado), { existente: true });
       }
@@ -3577,13 +3635,19 @@ function beneficiariosGuardar(datos, usuario) {
     }
     let guardado;
     if (datos.id) {
-      const r = db.actualizar('Beneficiarios', datos.id, Object.assign(limpio, { activo: datos.activo !== false }), usuario.email);
+      if (normalizarRol(usuario.rol) === 'COORDINADOR') {
+        if (datos.activo !== undefined) throw new ErrorApp('Solo Superadmin puede cambiar el estado de un beneficiario.', 'SIN_PERMISO');
+      } else {
+        limpio.activo = datos.activo !== false;
+      }
+      const r = db.actualizar('Beneficiarios', datos.id, limpio, usuario.email);
       auditar(usuario, 'BENEFICIARIOS', 'EDITAR', datos.id, diferencias(r.antes, r.despues));
       guardado = db.porId('Beneficiarios', datos.id);
     } else {
       guardado = db.insertar('Beneficiarios', Object.assign(limpio, { alias: '', activo: true }), usuario.email);
       auditar(usuario, 'BENEFICIARIOS', 'CREAR', guardado.id, db.limpiar(guardado));
     }
+    if (soloAlta) return beneficiarioReducido(guardado);
     const resultado = conProblemas(guardado);
     resultado.avisos = resultado.problemas;
     return resultado;
@@ -3795,7 +3859,7 @@ function descuadreOP(p) {
   return Math.abs(diferencia) > toleranciaCuadreOP() ? diferencia : 0;
 }
 
-function filtrarPagos(datos) {
+function filtrarPagos(datos, reducido) {
   const anio = Number(datos.anio) || 0;
   const mes = Number(datos.mes) || 0;
   const texto = normalizarTexto(datos.texto);
@@ -3812,8 +3876,8 @@ function filtrarPagos(datos) {
     if (datos.desde && p.fecha < datos.desde) return false;
     if (datos.hasta && p.fecha > datos.hasta) return false;
     if (texto) {
-      const enTexto = normalizarTexto(`${p.beneficiario} ${p.descripcion} ${p.referencia_banco}`).indexOf(texto) > -1;
-      const enNumero = digitos && (String(p.numero) === digitos || limpiarDocumento(p.documento).indexOf(digitos) > -1);
+      const enTexto = normalizarTexto(reducido ? p.beneficiario : `${p.beneficiario} ${p.descripcion} ${p.referencia_banco}`).includes(texto);
+      const enNumero = digitos && (String(p.numero) === digitos || (!reducido && limpiarDocumento(p.documento).includes(digitos)));
       if (!enTexto && !enNumero) return false;
     }
     return true;
@@ -3822,10 +3886,15 @@ function filtrarPagos(datos) {
 
 /* ---------- API ---------- */
 
-function pagosListar(datos) {
+function pagosListar(datos, usuario) {
   const pagina = Math.max(1, Number(datos.pagina) || 1);
   const porPagina = Math.min(Math.max(10, Number(datos.por_pagina) || 100), 500);
-  const lista = filtrarPagos(datos).sort(comparadorListadoOrdenes(datos, (a, b) => (b.numero || 0) - (a.numero || 0)));
+  const reducido = !tienePermiso(usuario, 'detalle.ver');
+  const lista = filtrarPagos(datos, reducido).sort(comparadorListadoOrdenes(datos, (a, b) => (b.numero || 0) - (a.numero || 0)));
+  const registros = lista.slice((pagina - 1) * porPagina, pagina * porPagina);
+  if (!tienePermiso(usuario, 'panel.ver')) {
+    return { total: lista.length, pagina, por_pagina: porPagina, registros: registros.map((p) => pagoReducido(p, false)) };
+  }
   const activos = lista.filter((p) => p.estado !== ESTADO_ANULADA);
   return {
     total: lista.length,
@@ -3838,7 +3907,7 @@ function pagosListar(datos) {
       op_borradores: activos.filter(esBorradorOP).length,
       anuladas: lista.length - activos.length
     },
-    registros: lista.slice((pagina - 1) * porPagina, pagina * porPagina).map(resumenPago)
+    registros: reducido ? registros.map((p) => pagoReducido(p, true)) : registros.map(resumenPago)
   };
 }
 
@@ -3885,12 +3954,12 @@ function normalizarEntradaPago(datos, esAdmin) {
 }
 
 function pagosGuardar(datos, usuario) {
-  const esAdmin = tienePermiso(usuario, 'admin');
+  const puedeCorregir = tienePermiso(usuario, 'pagos.corregir');
   return db.conBloqueo(() => {
     const actual = db.porId('Pagos', datos.id);
     if (!actual) throw new ErrorApp('No se encontró el pago.', 'NO_ENCONTRADO');
     if (actual.estado === ESTADO_ANULADA) throw new ErrorApp('El pago está anulado. Reactívelo antes de editarlo.', 'ESTADO');
-    const cambios = normalizarEntradaPago(datos, esAdmin);
+    const cambios = normalizarEntradaPago(datos, puedeCorregir);
     // El monto de un pago importado viene del banco: no se edita (si está mal, se anula el pago).
     if (cambios.monto !== undefined && actual.origen !== 'MANUAL' && cambios.monto !== redondear2(actual.monto)) {
       throw new ErrorApp('El monto viene de la conciliación bancaria y no se puede modificar. Si el pago está mal, anúlelo.', 'VALIDACION');
@@ -3908,11 +3977,13 @@ function pagosGuardar(datos, usuario) {
 }
 
 function pagosCrear(datos, usuario) {
-  const entrada = normalizarEntradaPago(datos, true);
+  if (datos.id) throw new ErrorApp('El alta de un pago no admite un registro existente.', 'VALIDACION');
+  const soloAlta = !tienePermiso(usuario, 'pagos.editar');
+  const entrada = normalizarEntradaPago(soloAlta ? { ...datos, cuenta: undefined } : datos, true);
   if (!entrada.fecha) throw new ErrorApp('Indique la fecha del pago.', 'VALIDACION');
   if (!(entrada.monto > 0)) throw new ErrorApp('Indique el monto pagado.', 'VALIDACION');
   return db.conBloqueo(() => {
-    let numero = Number(datos.numero) || 0;
+    let numero = tienePermiso(usuario, 'pagos.numero') ? Number(datos.numero) || 0 : 0;
     if (numero) {
       if (db.primero('Pagos', (p) => Number(p.numero) === numero)) throw new ErrorApp(`El número ${numero} ya está asignado a otro pago.`, 'DUPLICADO');
       const cor = config.obtener('correlativos') || {};
@@ -3922,11 +3993,11 @@ function pagosCrear(datos, usuario) {
     }
     const base = Object.assign({ numero, estado: ESTADO_ACTIVA, origen: 'MANUAL', op_generada: false, op_version: 0 }, entrada);
     Object.assign(base, camposCalculadosPago(base));
-    const ben = sincronizarBeneficiarioDesdePago(base, usuario.email);
+    const ben = sincronizarBeneficiarioDesdePago(base, usuario.email, soloAlta);
     if (ben) base.beneficiario_id = ben.id;
     const nuevo = db.insertar('Pagos', base, usuario.email);
     auditar(usuario, 'PAGOS', 'CREAR_MANUAL', nuevo.id, resumenPago(nuevo));
-    return { pago: db.limpiar(nuevo), faltan: faltantesPago(nuevo) };
+    return { pago: soloAlta ? pagoReducido(nuevo, false) : db.limpiar(nuevo), faltan: faltantesPago(nuevo) };
   });
 }
 
@@ -4996,7 +5067,8 @@ function vincularPagoAOrden(pagoId, orden, usuario) {
 /** Registra al proveedor en Beneficiarios si no existía (los expedientes manuales traen muchos nuevos). */
 function registrarBeneficiarioDeOrden(orden, usuario) {
   const existia = buscarBeneficiario(orden.tipo_doc, orden.documento);
-  const ben = sincronizarBeneficiarioDesdePago({ tipo_doc: orden.tipo_doc, documento: orden.documento, beneficiario: orden.beneficiario, cuenta: '' }, usuario.email);
+  const ben = sincronizarBeneficiarioDesdePago({ tipo_doc: orden.tipo_doc, documento: orden.documento, beneficiario: orden.beneficiario, cuenta: '' }, usuario.email,
+    !tienePermiso(usuario, 'beneficiarios.editar'));
   const nuevo = Boolean(ben && !existia);
   if (nuevo) auditar(usuario, 'BENEFICIARIOS', 'CREAR_DESDE_ORDEN', ben.id, { nombre: ben.nombre, tipo_doc: ben.tipo_doc, documento: ben.documento });
   return { ben, nuevo };
@@ -5026,22 +5098,34 @@ function ocAgregarUnidad(datos, usuario) {
   });
 }
 
-function ocListar(datos) {
-  const pagina = Math.max(1, Number(datos.pagina) || 1);
-  const porPagina = Math.min(Math.max(10, Number(datos.por_pagina) || 100), 500);
+function filtrarOrdenesCompra(datos, reducido) {
   const texto = normalizarTexto(datos.texto);
   // El período se filtra por la fecha en que se registró la orden (la fecha de la orden puede estar en blanco).
   const registro = (o) => String(o.creado_en || o.fecha || '').substring(0, 10);
-  const lista = db.leer('OrdenesCompra').filter((o) => {
+  return db.leer('OrdenesCompra').filter((o) => {
     if (datos.tipo && o.tipo !== datos.tipo) return false;
     if (datos.estado && o.estado !== datos.estado) return false;
     if (datos.anio && registro(o).substring(0, 4) !== String(datos.anio)) return false;
     if (datos.mes && Number(registro(o).substring(5, 7)) !== Number(datos.mes)) return false;
-    if (texto && normalizarTexto(`${o.beneficiario} ${o.concepto} ${o.numero_proceso} ${o.numero} ${o.documento}`).indexOf(texto) === -1) return false;
+    const buscable = reducido ? `${o.beneficiario} ${o.numero}` : `${o.beneficiario} ${o.concepto} ${o.numero_proceso} ${o.numero} ${o.documento}`;
+    if (texto && !normalizarTexto(buscable).includes(texto)) return false;
     return true;
   }).sort(comparadorListadoOrdenes(datos, (a, b) => String(b.creado_en).localeCompare(String(a.creado_en))
     || (Number(a.parte) || 0) - (Number(b.parte) || 0) || (b._fila || 0) - (a._fila || 0)));
+}
+
+function ocListar(datos, usuario) {
+  const pagina = Math.max(1, Number(datos.pagina) || 1);
+  const porPagina = Math.min(Math.max(10, Number(datos.por_pagina) || 100), 500);
+  const reducido = !tienePermiso(usuario, 'detalle.ver');
+  const lista = filtrarOrdenesCompra(datos, reducido);
   const paginaOrdenes = lista.slice((pagina - 1) * porPagina, pagina * porPagina);
+  if (reducido) {
+    const agrupa = tienePermiso(usuario, 'panel.ver');
+    const respuesta = { total: lista.length, pagina, por_pagina: porPagina, registros: paginaOrdenes.map((o) => ordenReducida(o, usuario)) };
+    if (agrupa) respuesta.monto_total = totalOrdenesCompra(lista);
+    return respuesta;
+  }
   const idsPagina = new Set(paginaOrdenes.map((o) => o.id));
   const pagosPorOrden = {};
   if (idsPagina.size) db.leer('Pagos').forEach((p) => {
@@ -5049,7 +5133,7 @@ function ocListar(datos) {
   });
   return {
     total: lista.length, pagina, por_pagina: porPagina,
-    monto_total: redondear2(lista.filter((o) => o.estado !== ESTADO_ANULADA).reduce((s, o) => s + (o.total_final || 0), 0)),
+    monto_total: totalOrdenesCompra(lista),
     registros: paginaOrdenes.map((o) => ({
       id: o.id, tipo: o.tipo, numero: o.numero || null, fecha: o.fecha || '', registrada_en: o.creado_en, registrada_por: o.creado_por,
       beneficiario: o.beneficiario, tipo_doc: o.tipo_doc,
@@ -5059,6 +5143,10 @@ function ocListar(datos) {
       excepcion_manual: Boolean(o.excepcion_manual)
     }))
   };
+}
+
+function totalOrdenesCompra(lista) {
+  return redondear2(lista.filter((o) => o.estado !== ESTADO_ANULADA).reduce((s, o) => s + (o.total_final || 0), 0));
 }
 
 function ocObtener(datos) {
@@ -5085,6 +5173,8 @@ function ocPrellenarDesdePago(datos) {
 }
 
 function ocGuardar(datos, usuario) {
+  const soloAlta = !tienePermiso(usuario, 'oc.editar');
+  if (soloAlta && datos.pago_id) throw new ErrorApp('Solo quien puede editar pagos puede vincular un pago existente.', 'SIN_PERMISO');
   return db.conBloqueo(() => {
     const actual = datos.id ? db.porId('OrdenesCompra', datos.id) : null;
     if (datos.id && !actual) throw new ErrorApp('No se encontró la orden.', 'NO_ENCONTRADO');
@@ -5093,7 +5183,7 @@ function ocGuardar(datos, usuario) {
     ordenes.forEach((orden) => {
       if (!orden.numero) return;
       const repetida = db.primero('OrdenesCompra', (o) => o.tipo === orden.tipo && Number(o.numero) === orden.numero && o.estado !== ESTADO_ANULADA && (!actual || o.id !== actual.id));
-      if (repetida) throw new ErrorApp(`Ya existe una ${TIPOS_ORDEN[orden.tipo].titulo.toLowerCase()} con el N° ${orden.numero} (${repetida.beneficiario}).`, 'DUPLICADO');
+      if (repetida) throw new ErrorApp(`Ya existe una ${TIPOS_ORDEN[orden.tipo].titulo.toLowerCase()} con el N° ${orden.numero}.`, 'DUPLICADO');
     });
     const { ben, nuevo } = registrarBeneficiarioDeOrden(ordenes[0], usuario);
     const guardadas = ordenes.map((orden) => {
@@ -5155,13 +5245,21 @@ function ocAnular(datos, usuario) {
   });
 }
 
-function ocVista(datos) {
+function ocVista(datos, usuario) {
   const o = db.porId('OrdenesCompra', datos.id);
   if (!o) throw new ErrorApp('No se encontró la orden.', 'NO_ENCONTRADO');
+  const detalle = tienePermiso(usuario, 'detalle.ver');
+  if (!detalle && !ordenEmitidaParaImpresion(o)) {
+    throw new ErrorApp('Solo se pueden imprimir órdenes activas que ya fueron emitidas.', 'SIN_PERMISO');
+  }
+  const html = plantillaOrdenCompra(datosPlantillaOC(o));
+  if (!detalle && hashTexto(html) !== o.pdf_huella) {
+    throw new ErrorApp('La orden cambió después de su emisión. Solicite al Coordinador que la emita de nuevo.', 'SIN_PERMISO');
+  }
   return {
-    html: plantillaOrdenCompra(datosPlantillaOC(o)),
+    html,
     titulo: `${TIPOS_ORDEN[o.tipo].titulo}${o.numero ? ' N° ' + o.numero : ' (sin número)'}${o.partes > 1 ? ` · parte ${o.parte} de ${o.partes}` : ''}`,
-    pdf_url: o.pdf_url || ''
+    pdf_url: detalle ? o.pdf_url || '' : ''
   };
 }
 
@@ -5654,7 +5752,7 @@ function guardarPdf(html, nombre, carpeta) {
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
-function panelResumen(datos) {
+function panelResumen(datos, usuario) {
   const hoy = hoyISO();
   const anio = Number(datos.anio) || Number(hoy.substring(0, 4));
   const mes = Number(datos.mes) || Number(hoy.substring(5, 7));
@@ -5711,7 +5809,9 @@ function panelResumen(datos) {
     tasa_hoy: tasaHoy,
     variacion_semana: tasaHoy && tasaSemana ? redondear2((tasaHoy.tasa / tasaSemana.tasa - 1) * 100) : null,
     beneficiarios_con_problemas: db.leer('Beneficiarios').filter((b) => b.activo !== false && problemasBeneficiario(b).length).length,
-    ultimos: activos.slice().sort((a, b) => (b.numero || 0) - (a.numero || 0)).slice(0, 8).map(resumenPago)
+    ultimos: tienePermiso(usuario, 'detalle.ver')
+      ? activos.slice().sort((a, b) => (b.numero || 0) - (a.numero || 0)).slice(0, 8).map(resumenPago)
+      : []
   };
 }
 
@@ -5859,9 +5959,12 @@ function adminUsuarios() {
   return db.leer('Usuarios').map(db.limpiar).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'))
     .map((u) => {
       const rol = normalizarRol(u.rol);
+      const accesoLocal = estadoAccesoLocal(u.id);
+      const perfil = definicionRol(rol);
       return Object.assign(u, {
-        rol, rol_nombre: ROLES[rol] ? ROLES[rol].nombre : rol,
-        acceso_local: estadoAccesoLocal(u.id)
+        rol, rol_nombre: perfil ? perfil.nombre : rol, rol_pendiente: !esRolVigente(rol),
+        acceso_local: accesoLocal, local_activado: accesoLocal === 'ACTIVO' || accesoLocal === 'RESTABLECER',
+        google_retirado: Boolean(u.google_retirado)
       });
     });
 }
@@ -5886,14 +5989,18 @@ function adminGuardarUsuario(datos, usuario) {
     }
     if (!correo && !login) throw new ErrorApp('Indique un nombre de usuario o un correo de Google.', 'VALIDACION');
     const email = correo || (uuid() + DOMINIO_USUARIOS_LOCALES);
-    const rol = normalizarRol(campo('rol'));
-    if (!Object.prototype.hasOwnProperty.call(ROLES, rol)) throw new ErrorApp('Rol inválido.', 'VALIDACION');
+    const rol = datos.rol === undefined && actual ? normalizarRol(actual.rol) : String(datos.rol || '');
+    const conservaRolAnterior = actual && rol === normalizarRol(actual.rol) && definicionRol(rol);
+    if (!esRolVigente(rol) && !conservaRolAnterior) throw new ErrorApp('Seleccione un perfil vigente.', 'VALIDACION');
     const nombre = textoSeguro(campo('nombre'), 100);
     const apellido = textoSeguro(campo('apellido'), 100);
     if (!nombre || (login && !apellido)) throw new ErrorApp('Indique el nombre y apellido del usuario.', 'VALIDACION');
     const direccion = mayusculas(campo('direccion')).substring(0, 120);
     if ([nombre, apellido, direccion].some((valor) => valor.startsWith('='))) throw new ErrorApp('Los campos de usuario deben contener texto.', 'VALIDACION');
     const activo = campo('activo') !== false;
+    if (actual && actual.google_retirado && activo && !login) {
+      throw new ErrorApp('Asigne un nombre de usuario para volver a habilitar esta cuenta.', 'VALIDACION');
+    }
     const registro = { email, nombre, apellido, login_usuario: login, rol, direccion, activo };
     const duplicado = db.primero('Usuarios', (u) => u.id !== datos.id &&
       (String(u.email).toLowerCase() === email || (login && String(u.login_usuario || '').trim().toLowerCase() === login)));
@@ -5902,7 +6009,7 @@ function adminGuardarUsuario(datos, usuario) {
       if (actual.id === usuario.id && (rol !== 'SUPERADMIN' || !activo)) {
         throw new ErrorApp('No puede quitarse a sí mismo el rol de Super Admin ni desactivarse.', 'VALIDACION');
       }
-      if (!activo || (actual.login_usuario && actual.login_usuario !== login)) revocarSesionesAccesoLocal(actual.id);
+      if (!activo || rol !== normalizarRol(actual.rol) || (actual.login_usuario && actual.login_usuario !== login)) revocarSesionesAccesoLocal(actual.id);
       const r = db.actualizar('Usuarios', datos.id, registro, usuario.email);
       auditar(usuario, 'ADMIN', 'EDITAR_USUARIO', datos.id, diferencias(r.antes, r.despues));
       return r.despues;
@@ -5910,6 +6017,27 @@ function adminGuardarUsuario(datos, usuario) {
     const nuevo = db.insertar('Usuarios', registro, usuario.email);
     auditar(usuario, 'ADMIN', 'CREAR_USUARIO', nuevo.id, registro);
     return db.limpiar(nuevo);
+  });
+}
+
+function esRolVigente(rol) {
+  return Object.prototype.hasOwnProperty.call(ROLES, rol);
+}
+
+function adminRetirarGoogle(datos, administrador) {
+  return db.conBloqueo(() => {
+    db.olvidar('Usuarios');
+    const usuario = db.porId('Usuarios', datos.id);
+    if (!usuario) throw new ErrorApp('Usuario no encontrado.', 'NO_ENCONTRADO');
+    if (usuario.id === administrador.id) throw new ErrorApp('No puede retirar su propio acceso de recuperación.', 'VALIDACION');
+    if (String(usuario.email).endsWith(DOMINIO_USUARIOS_LOCALES)) throw new ErrorApp('Esta cuenta usa acceso local.', 'VALIDACION');
+    if (usuario.google_retirado) return { google_retirado: true, activo: usuario.activo };
+    const cuenta = leerAccesoLocal(usuario.id);
+    const activo = Boolean(usuario.activo && usuario.login_usuario && cuenta && cuenta.localActivado);
+    db.actualizar('Usuarios', usuario.id, { google_retirado: true, activo }, administrador.email);
+    if (!activo) revocarSesionesAccesoLocal(usuario.id);
+    auditar(administrador, 'ACCESO', 'RETIRAR_GOOGLE', usuario.id, { activo });
+    return { google_retirado: true, activo };
   });
 }
 
@@ -6674,4 +6802,78 @@ function imprimirOrdenLote(orden, usuario, esPago) {
     if (hashTexto(html) === huella) return html;
   }
   throw new ErrorApp('La orden ya fue emitida. Abra el documento guardado o regenérelo desde su orden.', 'ESTADO');
+}
+
+
+/* ===================== 26_Permisos.gs ===================== */
+/** Vistas reducidas que excluyen datos personales, bancarios y enlaces a expedientes. */
+
+function pagoReducido(pago, verImporte) {
+  const resumen = {
+    id: pago.id, numero: pago.numero, fecha: pago.fecha, beneficiario: pago.beneficiario,
+    estado: pago.estado, estado_datos: pago.estado_datos, op_generada: pago.op_generada === true,
+    op_borrador: esBorradorOP(pago)
+  };
+  if (verImporte) Object.assign(resumen, { monto: pago.monto, monto_usd: pago.monto_usd, categoria: pago.categoria });
+  return resumen;
+}
+
+function ordenEmitidaParaImpresion(orden) {
+  return orden.estado !== ESTADO_ANULADA && Boolean(orden.pdf_huella && orden.pdf_url);
+}
+
+function ordenReducida(orden, usuario) {
+  const resumen = {
+    id: orden.id, tipo: orden.tipo, numero: orden.numero || null, fecha: orden.fecha || '',
+    registrada_en: orden.creado_en, beneficiario: orden.beneficiario, unidad_solicitante: orden.unidad_solicitante,
+    estado: orden.estado, impresion_permitida: tienePermiso(usuario, 'oc.imprimir') && ordenEmitidaParaImpresion(orden)
+  };
+  if (tienePermiso(usuario, 'panel.ver')) {
+    Object.assign(resumen, { total_final: orden.total_final, monto_divisa: orden.monto_divisa });
+  }
+  return resumen;
+}
+
+function beneficiarioReducido(beneficiario) {
+  return { id: beneficiario.id, nombre: beneficiario.nombre };
+}
+
+function beneficiariosPorNombre(texto) {
+  return db.leer('Beneficiarios')
+    .filter((b) => b.activo !== false && normalizarTexto(b.nombre).includes(texto))
+    .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'))
+    .map(beneficiarioReducido);
+}
+
+function configuracionSegunPerfil(datos, usuario) {
+  const lista = adminConfig();
+  if (tienePermiso(usuario, 'admin')) return lista;
+  return lista.filter((entrada) => entrada.clave !== 'correo_solicitudes').map((entrada) => entrada.clave === 'cuenta_debito'
+    ? { ...entrada, valor: { ...entrada.valor, numero: '' } }
+    : entrada);
+}
+
+function celdaExportacionOrdenes(valor) {
+  if (typeof valor === 'number') return String(valor).replace('.', ',');
+  let texto = valor == null ? '' : String(valor);
+  // La aplicación de hojas de cálculo debe leer estos contenidos como texto.
+  if (/^[\s\u200b-\u200f\ufeff]*[=+@-]/u.test(texto) || /^[\t\r\n]/u.test(texto)) texto = "'" + texto;
+  return '"' + texto.replace(/"/g, '""') + '"';
+}
+
+function ordenesExportar(datos) {
+  const tipo = datos.tipo;
+  if (!['OP', 'OC', 'OS'].includes(tipo)) throw new ErrorApp('Seleccione OP, OC u OS para exportar.', 'VALIDACION');
+  const pagos = tipo === 'OP';
+  const filas = pagos
+    ? filtrarPagos(datos).sort(comparadorListadoOrdenes(datos, (a, b) => (b.numero || 0) - (a.numero || 0)))
+    : filtrarOrdenesCompra({ ...datos, tipo: tipo === 'OC' ? 'COMPRA' : 'SERVICIO' });
+  const encabezados = ['N.º de orden', 'Fecha', 'Beneficiario', 'Estado', 'Monto (Bs.)', 'Monto (USD)',
+    ...(pagos ? ['Categoría', 'Descripción', 'Estado documental', 'Orden emitida'] : ['Unidad solicitante', 'Concepto', 'Fecha de registro'])];
+  const registros = filas.map((orden) => [orden.numero, orden.fecha, orden.beneficiario, orden.estado,
+    ...(pagos
+      ? [orden.monto, orden.monto_usd, orden.categoria, orden.descripcion, orden.estado_datos, orden.op_generada ? 'Sí' : 'No']
+      : [orden.total_final, orden.monto_divisa, orden.unidad_solicitante, orden.concepto, orden.creado_en])]);
+  const csv = [encabezados, ...registros].map((fila) => fila.map(celdaExportacionOrdenes).join(';')).join('\r\n');
+  return { nombre: `Ordenes-${tipo}-${hoyISO()}.csv`, csv: '\ufeff' + csv };
 }

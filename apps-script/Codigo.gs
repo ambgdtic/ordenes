@@ -2,7 +2,7 @@
 /**
  * Módulo: Configuración general y catálogos base
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes (Pago, Compra y Servicio)
- * Versión: 1.0.14-beta
+ * Versión: 1.1.0-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -28,7 +28,7 @@ function autorizarCorreo() {
 
 const APP = {
   nombre: 'ERP Guanipa · Órdenes',
-  version: '1.0.14-beta',
+  version: '1.1.0-beta',
   zona: 'America/Caracas',
   nombreLibro: 'ERP Guanipa - Base de Datos',
   nombreCarpetaRaiz: 'ERP Guanipa - Documentos'
@@ -203,7 +203,7 @@ function valorConfigInicial(clave) {
 /**
  * Módulo: Utilidades (formatos venezolanos, fechas, documentos, cuentas)
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.0.2-beta
+ * Versión: 1.1.0-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -348,6 +348,26 @@ function normalizarNombre(s) {
 function normalizarTexto(s) {
   return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
     .toUpperCase().replace(/\s+/g, ' ').trim();
+}
+
+/** Orden de columna sobre el resultado completo, con valores vacíos al final. */
+function comparadorListadoOrdenes(datos, desempate) {
+  const campo = { fecha: 'fecha', proveedor: 'beneficiario', numero: 'numero' }[datos.ordenar_por];
+  if (!['fecha', 'beneficiario', 'numero'].includes(campo)) return desempate;
+  const sentido = datos.direccion === 'asc' ? 1 : -1;
+  const colacion = campo === 'beneficiario' ? new Intl.Collator('es', { sensitivity: 'base', numeric: true }) : null;
+  return (a, b) => {
+    const izquierda = a[campo] || '';
+    const derecha = b[campo] || '';
+    if (!izquierda || !derecha) {
+      return izquierda ? -1 : derecha ? 1 : desempate(a, b);
+    }
+    let orden;
+    if (colacion) orden = colacion.compare(izquierda, derecha);
+    else if (campo === 'numero') orden = Number(izquierda) - Number(derecha);
+    else orden = izquierda < derecha ? -1 : izquierda > derecha ? 1 : 0;
+    return orden ? sentido * orden : desempate(a, b);
+  };
 }
 
 function mayusculas(s) {
@@ -580,7 +600,7 @@ function copiar(obj) {
  * Módulo: Capa de datos (db.*). Toda la lógica pasa por aquí; nadie llama a SpreadsheetApp directo.
  * Al migrar a PostgreSQL solo se reescribe este archivo manteniendo la misma interfaz.
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.0.13-beta
+ * Versión: 1.1.0-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -605,7 +625,7 @@ const ESQUEMA = {
     ['op_generada', 'b'], ['op_pdf_id', 't'], ['op_pdf_url', 't'], ['op_generada_en', 't'],
     ['op_generada_por', 't'], ['op_version', 'n', '0'],
     ['op_con_factura', 'b'], ['op_borrador_en', 't'], ['op_estimada', 'b'],
-    ['motivo_anulacion', 't'], ['anulado_por', 't'], ['anulado_en', 't']
+    ['motivo_anulacion', 't'], ['anulado_por', 't'], ['anulado_en', 't'], ['op_pdf_huella', 't']
   ],
   OrdenesCompra: [
     ['tipo', 't'], ['numero', 'n', '0'], ['fecha', 'f'], ['requisicion', 't'], ['beneficiario_id', 't'],
@@ -618,7 +638,8 @@ const ESQUEMA = {
     ['estado', 't'], ['pdf_id', 't'], ['pdf_url', 't'], ['pdf_version', 'n', '0'],
     ['motivo_anulacion', 't'], ['anulado_por', 't'], ['anulado_en', 't'],
     // 1.0.13: planilla para llenar a mano y órdenes repartidas (más de 25 ítems → varias órdenes del mismo grupo).
-    ['llenar_a_mano', 'b'], ['grupo', 't'], ['parte', 'n', '0'], ['partes', 'n', '0'], ['item_desde', 'n', '0']
+    ['llenar_a_mano', 'b'], ['grupo', 't'], ['parte', 'n', '0'], ['partes', 'n', '0'], ['item_desde', 'n', '0'],
+    ['excepcion_manual', 'j'], ['pdf_huella', 't']
   ],
   Importaciones: [
     ['archivo_nombre', 't'], ['archivo_id', 't'], ['archivo_url', 't'], ['filas_total', 'n', '0'],
@@ -1149,7 +1170,7 @@ function recortarDetalle(detalle) {
 /**
  * Módulo: API (punto de entrada web). Recibe {accion, datos, token} por POST y responde JSON.
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.0.14-beta
+ * Versión: 1.1.0-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -1176,6 +1197,7 @@ function rutasApi() {
     'op.guardar': { fn: opGuardar, permiso: 'op.generar', escritura: true },
     'op.vista': { fn: opVista, permiso: 'ver', cache: true },
     'op.pdf': { fn: opPdf, permiso: 'op.generar', escritura: true },
+    'op.emitirLote': { fn: (datos, usuario) => emitirLoteOrdenes(datos, usuario, true), permiso: 'op.generar', escritura: true, reintentoPropio: true },
 
     'oc.listar': { fn: ocListar, permiso: 'ver', cache: true },
     'oc.obtener': { fn: ocObtener, permiso: 'ver', cache: true },
@@ -1185,6 +1207,7 @@ function rutasApi() {
     'oc.vista': { fn: ocVista, permiso: 'ver', cache: true },
     'oc.vistaPrevia': { fn: ocVistaPrevia, permiso: 'ver' },
     'oc.pdf': { fn: ocPdf, permiso: 'oc.editar', escritura: true },
+    'oc.emitirLote': { fn: (datos, usuario) => emitirLoteOrdenes(datos, usuario, false), permiso: 'oc.editar', escritura: true, reintentoPropio: true },
 
     'beneficiarios.listar': { fn: beneficiariosListar, permiso: 'ver', cache: true },
     'beneficiarios.buscar': { fn: beneficiariosBuscar, permiso: 'ver' },
@@ -1259,14 +1282,16 @@ function ejecutarAccion(accion, datos, token, idSolicitud) {
     return { datos: resultado === undefined ? null : resultado, v };
   }
 
-  if (ruta.escritura && idSolicitud) {
-    const previa = CacheService.getScriptCache().get('req_' + idSolicitud);
+  const claveReintento = ruta.escritura && idSolicitud && !ruta.reintentoPropio
+    ? 'req_' + hashTexto(JSON.stringify([accion.startsWith('entorno.') ? 'entorno' : db.entorno(), usuario.email, accion, idSolicitud])) : '';
+  if (claveReintento) {
+    const previa = CacheService.getScriptCache().get(claveReintento);
     if (previa) return { datos: JSON.parse(previa) };
   }
   const resultado = ruta.fn(datos, usuario);
-  if (ruta.escritura && idSolicitud) {
+  if (claveReintento) {
     const texto = JSON.stringify(resultado === undefined ? null : resultado);
-    if (texto.length < 90000) CacheService.getScriptCache().put('req_' + idSolicitud, texto, 21600);
+    if (texto.length < 90000) CacheService.getScriptCache().put(claveReintento, texto, 21600);
   }
   return { datos: resultado === undefined ? null : resultado, v: ruta.escritura ? db.version() : undefined };
 }
@@ -2179,7 +2204,7 @@ function beneficiariosImportar(datos, usuario) {
 /**
  * Módulo: Pagos realizados (base de cada Orden de Pago; el número del pago es el número de la OP).
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.0.2-beta
+ * Versión: 1.1.0-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -2225,7 +2250,8 @@ function resumenPago(p) {
     categoria: p.categoria, descripcion: p.descripcion, cuenta: p.cuenta, banco: p.banco,
     estado: p.estado, estado_datos: p.estado_datos, origen: p.origen, op_generada: p.op_generada === true,
     op_pdf_url: p.op_pdf_url, orden_compra_id: p.orden_compra_id,
-    op_borrador: esBorradorOP(p), op_descuadre: descuadreOP(p)
+    op_borrador: esBorradorOP(p), op_descuadre: descuadreOP(p),
+    excepcion_manual: Boolean(p.op_calculo && p.op_calculo.excepcion_manual)
   };
 }
 
@@ -2237,8 +2263,9 @@ function esBorradorOP(p) {
 /** Diferencia entre el neto calculado y lo pagado (0 si no hay factura o no hay cálculo). */
 function descuadreOP(p) {
   const c = p.op_calculo;
-  if (!c || !c.tiene_factura || c.diferencia === null || c.diferencia === undefined) return 0;
-  return Math.abs(c.diferencia) > toleranciaCuadreOP() ? c.diferencia : 0;
+  if (!c || (!c.tiene_factura && !c.excepcion_manual) || c.monto_empresa == null) return 0;
+  const diferencia = redondear2(p.monto - c.monto_empresa);
+  return Math.abs(diferencia) > toleranciaCuadreOP() ? diferencia : 0;
 }
 
 function filtrarPagos(datos) {
@@ -2271,7 +2298,7 @@ function filtrarPagos(datos) {
 function pagosListar(datos) {
   const pagina = Math.max(1, Number(datos.pagina) || 1);
   const porPagina = Math.min(Math.max(10, Number(datos.por_pagina) || 100), 500);
-  const lista = filtrarPagos(datos).sort((a, b) => (b.numero || 0) - (a.numero || 0));
+  const lista = filtrarPagos(datos).sort(comparadorListadoOrdenes(datos, (a, b) => (b.numero || 0) - (a.numero || 0)));
   const activos = lista.filter((p) => p.estado !== ESTADO_ANULADA);
   return {
     total: lista.length,
@@ -2814,13 +2841,15 @@ function conciliacionHistorial() {
 /**
  * Módulo: Orden de Pago (factura, retenciones, imputación, PDF).
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.0.12-beta
+ * Versión: 1.1.0-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
 function toleranciaCuadreOP() {
-  const t = Number(config.obtener('tolerancia_diferencia'));
-  return t >= 0 && !isNaN(t) && config.obtener('tolerancia_diferencia') !== undefined ? t : 1;
+  const valor = config.obtener('tolerancia_diferencia');
+  const tolerancia = Number(valor);
+  return valor !== undefined && valor !== null && valor !== '' && Number.isFinite(tolerancia) && tolerancia >= 0
+    ? tolerancia : CONFIG_BASE.tolerancia_diferencia.valor;
 }
 
 function umbralFondoNegro() {
@@ -2828,36 +2857,119 @@ function umbralFondoNegro() {
 }
 
 /**
- * Cálculo puro (sin acceso a datos) para poder probarlo y reutilizarlo en el ERP.
- * El Fondo Negro Primero no se elige: se aplica solo cuando el total de la factura supera el umbral.
- * Sin factura (con_factura = false) no hay IVA ni retenciones: la orden es por lo pagado.
+ * Una excepción conserva solo los importes declarados por el usuario.
+ * El servidor calcula la referencia automática, el autor, la fecha y el cuadre.
  */
+function importeManual(valor) {
+  if (typeof valor !== 'number' || !Number.isFinite(valor) || valor < 0 || !Number.isSafeInteger(Math.round(valor * 100))) {
+    throw new ErrorApp('Indique un importe manual válido y no negativo.', 'VALIDACION');
+  }
+  return redondear2(valor);
+}
+
+function excepcionDeMontos(entrada, campos, permitirSoloMotivo) {
+  if (entrada == null) {
+    if (permitirSoloMotivo) throw new ErrorApp('Indique el motivo de la excepción manual.', 'VALIDACION');
+    return null;
+  }
+  if (typeof entrada !== 'object' || Array.isArray(entrada)) throw new ErrorApp('La excepción manual no es válida.', 'VALIDACION');
+  const motivo = textoSeguro(entrada.motivo, 500);
+  if (!motivo) throw new ErrorApp('Indique el motivo de la excepción manual.', 'VALIDACION');
+  const salida = { motivo };
+  campos.forEach((campo) => {
+    if (entrada[campo] != null && entrada[campo] !== '') salida[campo] = importeManual(entrada[campo]);
+  });
+  if (!permitirSoloMotivo && Object.keys(salida).length === 1) {
+    throw new ErrorApp('Indique por lo menos un importe manual.', 'VALIDACION');
+  }
+  return salida;
+}
+
+function etiquetarExcepcion(excepcion, anterior, usuario) {
+  if (!excepcion) return null;
+  const { automatico, ...importes } = excepcion;
+  const { automatico: automaticoAnterior, usuario: autorAnterior, fecha, ...importesAnteriores } = anterior || {};
+  const conservada = JSON.stringify(importes) === JSON.stringify(importesAnteriores) &&
+    JSON.stringify(automatico) === JSON.stringify(automaticoAnterior);
+  return Object.assign({}, excepcion, {
+    usuario: conservada ? (autorAnterior || usuario.email) : usuario.email,
+    fecha: conservada && fecha ? fecha : ahoraISO()
+  });
+}
+
+/** Cálculo puro para el modo habitual y las excepciones de importe. */
 function calcularOrdenPago(entrada, retencionesConfig, ivaPctBase, montoPagado, umbralFN) {
+  const fondoManual = entrada.fondo_negro_manual;
+  if (fondoManual != null && typeof fondoManual !== 'boolean') {
+    throw new ErrorApp('La selección de Fondo Negro Primero no es válida.', 'VALIDACION');
+  }
+  const original = entrada.excepcion_manual;
+  const retencionesManuales = original && original.retenciones;
+  const campos = entrada.con_factura === false ? ['monto_empresa'] : ['base_imponible', 'iva', 'total_factura', 'monto_empresa'];
+  const excepcion = excepcionDeMontos(original, campos, fondoManual != null || retencionesManuales != null);
+  if (excepcion && retencionesManuales != null) {
+    if (!retencionesManuales || typeof retencionesManuales !== 'object' || Array.isArray(retencionesManuales) || entrada.con_factura === false) {
+      throw new ErrorApp('Indique retenciones manuales válidas para una orden con factura.', 'VALIDACION');
+    }
+    const codigos = Object.keys(retencionesManuales);
+    const retenciones = {};
+    codigos.sort().forEach((codigo) => {
+      if (!retencionesConfig.some((r) => r.codigo === codigo && !r.fila_titulo)) {
+        throw new ErrorApp('Una retención de la excepción no existe.', 'VALIDACION');
+      }
+      retenciones[codigo] = importeManual(retencionesManuales[codigo]);
+    });
+    if (codigos.length) excepcion.retenciones = retenciones;
+  }
+  if (excepcion && fondoManual == null && Object.keys(excepcion).length === 1) {
+    throw new ErrorApp('Indique por lo menos un importe manual.', 'VALIDACION');
+  }
+  if (fondoManual != null && entrada.con_factura === false) {
+    throw new ErrorApp('Fondo Negro Primero solo se selecciona en órdenes con factura.', 'VALIDACION');
+  }
+  const calculo = calcularImportesOP(entrada, retencionesConfig, ivaPctBase, montoPagado, umbralFN, excepcion);
+  if (excepcion) {
+    const auto = calcularImportesOP(entrada, retencionesConfig, ivaPctBase, montoPagado, umbralFN, null);
+    const { base_imponible, iva, total_factura, total_retenciones, monto_empresa, fondo_negro_automatico, retenciones } = auto;
+    calculo.excepcion_manual = Object.assign({}, excepcion, { fondo_negro_manual: fondoManual ?? null, automatico: {
+      base_imponible, iva, total_factura, total_retenciones, monto_empresa, fondo_negro_automatico,
+      retenciones: Object.fromEntries(retenciones.map((r) => [r.codigo, r.valor_retencion]))
+    } });
+  }
+  return calculo;
+}
+
+function calcularImportesOP(entrada, retencionesConfig, ivaPctBase, montoPagado, umbralFN, excepcion) {
   const conFactura = entrada.con_factura !== false;
-  const base = conFactura ? redondear2(aNumero(entrada.base_imponible) || 0) : 0;
+  const manual = excepcion || {};
+  const base = conFactura ? (manual.base_imponible ?? redondear2(aNumero(entrada.base_imponible) || 0)) : 0;
   const ivaPct = entrada.iva_pct !== undefined && entrada.iva_pct !== null && entrada.iva_pct !== ''
     ? Number(entrada.iva_pct) : Number(ivaPctBase);
-  const iva = redondear2(base * ivaPct / 100);
-  const total = redondear2(base + iva);
+  const iva = manual.iva ?? redondear2(base * ivaPct / 100);
+  const baseMasIva = redondear2(base + iva);
+  const total = manual.total_factura ?? baseMasIva;
   const umbral = Number(umbralFN) || CONFIG_BASE.umbral_fondo_negro.valor;
-  const fondoNegro = total > umbral;
+  const fondoNegroAutomatico = baseMasIva >= umbral;
+  const fondoManual = excepcion ? entrada.fondo_negro_manual ?? null : null;
+  const fondoNegro = fondoManual ?? fondoNegroAutomatico;
   const seleccion = (Array.isArray(entrada.retenciones) ? entrada.retenciones : []).filter((c) => c !== CODIGO_FONDO_NEGRO);
   if (fondoNegro) seleccion.push(CODIGO_FONDO_NEGRO);
   const bases = { BASE: base, IVA: iva, TOTAL: total, NINGUNA: 0 };
   const filas = retencionesConfig.map((r) => {
-    const seleccionada = base > 0 && seleccion.indexOf(r.codigo) > -1 && Number(r.porcentaje) > 0;
-    const valorProcesar = seleccionada ? bases[r.base] || 0 : null;
+    const valorManual = r.codigo === CODIGO_FONDO_NEGRO && !fondoNegro ? undefined : (manual.retenciones || {})[r.codigo];
+    const seleccionada = base > 0 && (valorManual !== undefined || (seleccion.indexOf(r.codigo) > -1 && Number(r.porcentaje) > 0));
+    const valorProcesar = seleccionada ? (r.codigo === CODIGO_FONDO_NEGRO ? baseMasIva : bases[r.base] || 0) : null;
     return {
       codigo: r.codigo, nombre: r.nombre, porcentaje: r.porcentaje, base: r.base,
       fila_titulo: r.fila_titulo === true, seleccionada,
       valor_procesar: valorProcesar,
-      valor_retencion: seleccionada ? redondear2(valorProcesar * Number(r.porcentaje) / 100) : null
+      valor_retencion: seleccionada ? valorManual ?? redondear2(valorProcesar * Number(r.porcentaje) / 100) : null
     };
   });
   const totalRetenciones = redondear2(filas.reduce((s, f) => s + (f.valor_retencion || 0), 0));
   const filaIva = filas.find((f) => f.codigo === 'IVA');
   const tieneFactura = base > 0;
-  const montoEmpresa = tieneFactura ? redondear2(total - totalRetenciones) : null;
+  const montoEmpresa = manual.monto_empresa ?? (tieneFactura ? redondear2(total - totalRetenciones) : null);
   const pagado = redondear2(montoPagado || 0);
   return {
     con_factura: conFactura,
@@ -2866,14 +2978,16 @@ function calcularOrdenPago(entrada, retencionesConfig, ivaPctBase, montoPagado, 
     iva_pct: ivaPct,
     iva: tieneFactura ? iva : null,
     total_factura: tieneFactura ? total : null,
-    fondo_negro_automatico: tieneFactura && fondoNegro,
+    fondo_negro_automatico: tieneFactura && fondoNegroAutomatico,
+    fondo_negro_aplicado: tieneFactura && fondoNegro,
+    fondo_negro_manual: fondoManual,
     umbral_fondo_negro: umbral,
     retenciones: filas,
     total_retenciones: tieneFactura ? totalRetenciones : null,
     monto_empresa: montoEmpresa,
     restante_iva: tieneFactura ? (filaIva && filaIva.seleccionada ? redondear2(iva - filaIva.valor_retencion) : 0) : null,
     monto_pagado: pagado,
-    diferencia: tieneFactura ? redondear2(pagado - montoEmpresa) : null
+    diferencia: montoEmpresa !== null ? redondear2(pagado - montoEmpresa) : null
   };
 }
 
@@ -2970,11 +3084,13 @@ function opSugerir(datos) {
 }
 
 /** Motivo por el que la orden no puede emitirse con estos datos, o '' si está bien. */
-function problemaCuadreOP(calculo) {
+function problemaCuadreOP(calculo, montoActual) {
   if (!calculo) return '';
-  if (calculo.tiene_factura && Math.abs(calculo.diferencia) > toleranciaCuadreOP()) {
-    return `El neto calculado (${formatoBs(calculo.monto_empresa)}) no coincide con lo pagado (${formatoBs(calculo.monto_pagado)}): ` +
-      `diferencia de ${formatoBs(calculo.diferencia)} Corrija la base imponible o las retenciones.`;
+  const pagado = montoActual == null ? calculo.monto_pagado : redondear2(montoActual);
+  const diferencia = calculo.monto_empresa == null ? calculo.diferencia : redondear2(pagado - calculo.monto_empresa);
+  if ((calculo.tiene_factura || calculo.excepcion_manual) && Math.abs(diferencia) > toleranciaCuadreOP()) {
+    return `El neto calculado (${formatoBs(calculo.monto_empresa)}) no coincide con lo pagado (${formatoBs(pagado)}): ` +
+      `diferencia de ${formatoBs(diferencia)} Revise los importes de la orden.`;
   }
   return '';
 }
@@ -3002,7 +3118,9 @@ function textoOrdenVinculada(oc) {
 function datosPlantillaOP(pago) {
   const cfg = config.todo();
   const oc = pago.orden_compra_id ? db.porId('OrdenesCompra', pago.orden_compra_id) : null;
-  const calculo = pago.op_calculo || calcularOrdenPago({ con_factura: false }, cfg.retenciones, cfg.iva_pct, pago.monto, umbralFondoNegro());
+  const calculo = pago.op_calculo
+    ? Object.assign({}, pago.op_calculo, { monto_pagado: pago.monto })
+    : calcularOrdenPago({ con_factura: false }, cfg.retenciones, cfg.iva_pct, pago.monto, umbralFondoNegro());
   const imputacion = pago.op_imputacion || normalizarImputacionOP({}, pago.fecha);
   if (!imputacion.orden && oc) imputacion.orden = textoOrdenVinculada(oc);
   return {
@@ -3035,14 +3153,17 @@ function generarPdfOP(pago, usuario) {
   const faltan = faltantesPago(pago);
   if (faltan.length) throw new ErrorApp(`Complete los datos del pago antes de generar la orden: ${faltan.join(', ')}.`, 'INCOMPLETO', faltan);
   if (pago.estado === ESTADO_ANULADA) throw new ErrorApp('La orden está anulada; no se puede generar el PDF.', 'ESTADO');
-  const problema = problemaCuadreOP(pago.op_calculo);
+  if (pago.op_con_factura === true && (!pago.op_calculo || !pago.op_calculo.tiene_factura)) {
+    throw new ErrorApp('Indique la base imponible de la factura antes de emitir la orden.', 'VALIDACION');
+  }
+  const problema = problemaCuadreOP(pago.op_calculo, pago.monto);
   if (problema) throw new ErrorApp(problema, 'DESCUADRE');
   const html = plantillaOrdenPago(datosPlantillaOP(pago));
   const version = (Number(pago.op_version) || 0) + 1;
   const nombre = `OP_${pago.numero}_${pago.fecha}_${nombreArchivoSeguro(pago.beneficiario)}${version > 1 ? '_v' + version : ''}`;
   const archivo = guardarPdf(html, nombre, carpetaDocumentos('OP', pago.fecha));
   const r = db.actualizar('Pagos', pago.id, {
-    op_generada: true, op_pdf_id: archivo.id, op_pdf_url: archivo.url,
+    op_generada: true, op_pdf_id: archivo.id, op_pdf_url: archivo.url, op_pdf_huella: hashTexto(html),
     op_generada_en: ahoraISO(), op_generada_por: usuario.email, op_version: version, op_borrador_en: ''
   }, usuario.email);
   auditar(usuario, 'ORDEN_PAGO', version > 1 ? 'REGENERAR_PDF' : 'GENERAR_PDF', pago.id, { numero: pago.numero, version, archivo: archivo.id });
@@ -3078,7 +3199,14 @@ function opGuardar(datos, usuario) {
     const conFactura = datos.con_factura !== false;
     const retenciones = conFactura ? (Array.isArray(datos.retenciones) ? datos.retenciones : [])
       .filter((c) => cfg.retenciones.some((r) => r.codigo === c) && c !== CODIGO_FONDO_NEGRO) : [];
-    const calculo = calcularOrdenPago(Object.assign({}, datos, { retenciones, con_factura: conFactura }), cfg.retenciones, cfg.iva_pct, pago.monto, umbralFondoNegro());
+    const previo = pago.op_calculo || {};
+    const excepcionManual = datos.excepcion_manual === undefined ? previo.excepcion_manual : datos.excepcion_manual;
+    const fondoManual = datos.fondo_negro_manual === undefined ? previo.fondo_negro_manual : datos.fondo_negro_manual;
+    const calculo = calcularOrdenPago(Object.assign({}, datos, {
+      retenciones, con_factura: conFactura, excepcion_manual: excepcionManual,
+      fondo_negro_manual: excepcionManual === null ? null : fondoManual
+    }), cfg.retenciones, cfg.iva_pct, pago.monto, umbralFondoNegro());
+    if (calculo.excepcion_manual) calculo.excepcion_manual = etiquetarExcepcion(calculo.excepcion_manual, previo.excepcion_manual, usuario);
     if (conFactura && !calculo.tiene_factura && (datos.generar_pdf || pago.op_generada === true)) {
       throw new ErrorApp('Indique la base imponible de la factura, o desmarque "Tiene factura" si el pago no lleva factura.', 'VALIDACION');
     }
@@ -3113,7 +3241,7 @@ function opVista(datos) {
     html: plantillaOrdenPago(datosPlantillaOP(pago)),
     titulo: `Orden de Pago N° ${pago.numero}`,
     faltan: faltantesPago(pago),
-    descuadre: problemaCuadreOP(pago.op_calculo),
+    descuadre: problemaCuadreOP(pago.op_calculo, pago.monto),
     pdf_url: pago.op_pdf_url || ''
   };
 }
@@ -3132,7 +3260,7 @@ function opPdf(datos, usuario) {
 /**
  * Módulo: Órdenes de Compra y Órdenes de Servicio (misma plantilla, correlativos separados).
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.0.13-beta
+ * Versión: 1.1.0-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -3142,6 +3270,7 @@ const TIPOS_ORDEN = { COMPRA: { correlativo: 'oc', prefijo: 'OC', titulo: 'ORDEN
 const FILAS_TABLA_OC = [15, 25];
 const MAX_ITEMS_ORDEN = 25;
 const MAX_ITEMS_REGISTRO = 50;
+const TOTALES_MANUALES_OC = ['subtotal', 'total_iva', 'total_exento', 'total_general', 'total_final'];
 
 /** Filas de la tabla de ítems de la plantilla: 15 si caben, si no 25. */
 function filasTablaOC(cantidadItems) {
@@ -3196,6 +3325,43 @@ function normalizarImputacionOC(lineas) {
   }));
 }
 
+function aplicarExcepcionOC(orden, excepcion, anterior, usuario) {
+  if (excepcion) {
+    const automatico = Object.fromEntries(TOTALES_MANUALES_OC.map((campo) => [campo, orden[campo]]));
+    TOTALES_MANUALES_OC.forEach((campo) => {
+      if (excepcion[campo] !== undefined) orden[campo] = excepcion[campo];
+    });
+    orden.total_general = excepcion.total_general ?? redondear2(orden.subtotal + orden.total_iva + orden.total_exento);
+    orden.total_final = excepcion.total_final ?? redondear2(orden.total_general - orden.total_general * orden.descuento_pct / 100);
+    orden.monto_divisa = orden.tasa_bcv ? redondear2(orden.total_final / orden.tasa_bcv) : null;
+    orden.excepcion_manual = etiquetarExcepcion(Object.assign({}, excepcion, { automatico }), anterior, usuario);
+  } else {
+    orden.excepcion_manual = null;
+  }
+  if (!(orden.total_final > 0)) throw new ErrorApp('El total de la orden debe ser mayor que cero.', 'VALIDACION');
+  return orden;
+}
+
+/** Prorratea cada importe global en céntimos, sin perder el residuo de redondeo ni duplicar el total. */
+function repartirExcepcionOC(excepcion, ordenes) {
+  const partes = ordenes.map(() => ({ motivo: excepcion.motivo }));
+  TOTALES_MANUALES_OC.filter((campo) => excepcion[campo] !== undefined).forEach((campo) => {
+    const centimos = Math.round(excepcion[campo] * 100);
+    const montos = ordenes.map((o) => Math.max(0, o[campo]));
+    const pesos = montos.some(Boolean) ? montos : ordenes.map((o) => o.items.length);
+    const pesoTotal = pesos.reduce((suma, peso) => suma + peso, 0);
+    let pesoAcumulado = 0;
+    let asignado = 0;
+    partes.forEach((parte, i) => {
+      pesoAcumulado += pesos[i];
+      const acumulado = i === partes.length - 1 ? centimos : Math.round(centimos * (pesoAcumulado / pesoTotal));
+      parte[campo] = (acumulado - asignado) / 100;
+      asignado = acumulado;
+    });
+  });
+  return partes;
+}
+
 function construirOrden(datos, usuario, actual) {
   const cfg = config.todo();
   const tipo = actual ? actual.tipo : String(datos.tipo || '').toUpperCase();
@@ -3218,7 +3384,6 @@ function construirOrden(datos, usuario, actual) {
   const calculo = calcularOrdenCompra(itemsEntrada, cfg.iva_pct, datos.descuento_pct);
   if (!calculo.items.length) throw new ErrorApp('Agregue al menos un ítem con descripción, cantidad y precio.', 'VALIDACION');
   if (calculo.items.some((i) => !i.descripcion)) throw new ErrorApp('Todos los ítems deben tener descripción.', 'VALIDACION');
-  if (!(calculo.total_final > 0)) throw new ErrorApp('El total de la orden debe ser mayor que cero.', 'VALIDACION');
   const presupuesto = String(datos.presupuesto_tipo || '').toUpperCase();
   // Sin fecha no hay tasa aplicable: la planilla muestra "N/A" (antes tomaba la del día de registro).
   const t = fecha ? tasaParaFecha(fecha) : null;
@@ -3252,10 +3417,15 @@ function construirOrden(datos, usuario, actual) {
  * cada una con su parte de los ítems, su total y (si se escribió) N° consecutivo.
  */
 function construirOrdenesDeRegistro(datos, usuario, actual) {
-  if (actual) return [construirOrden(datos, usuario, actual)];
+  const anterior = actual && actual.excepcion_manual;
+  const entrada = datos.excepcion_manual === undefined ? anterior : datos.excepcion_manual;
+  const excepcion = excepcionDeMontos(entrada, TOTALES_MANUALES_OC, false);
+  if (actual) return [aplicarExcepcionOC(construirOrden(datos, usuario, actual), excepcion, anterior, usuario)];
   const grupos = repartirItemsOC(datos.items);
   const numeroBase = datos.llenar_a_mano === true ? 0 : Number(String(datos.numero || '').replace(/[^\d]/g, '')) || 0;
   const ordenes = grupos.map((items, i) => construirOrden(Object.assign({}, datos, { items, numero: numeroBase ? numeroBase + i : '' }), usuario, null));
+  const excepciones = excepcion && ordenes.length > 1 ? repartirExcepcionOC(excepcion, ordenes) : null;
+  ordenes.forEach((o, i) => aplicarExcepcionOC(o, excepciones ? excepciones[i] : excepcion, null, usuario));
   if (ordenes.length > 1) {
     const grupo = Utilities.getUuid();
     // Una sola línea de imputación con monto: cada orden imputa su propio total. Con varias líneas el reparto
@@ -3314,19 +3484,24 @@ function ocListar(datos) {
     if (datos.mes && Number(registro(o).substring(5, 7)) !== Number(datos.mes)) return false;
     if (texto && normalizarTexto(`${o.beneficiario} ${o.concepto} ${o.numero_proceso} ${o.numero} ${o.documento}`).indexOf(texto) === -1) return false;
     return true;
-  }).sort((a, b) => (String(a.creado_en) < String(b.creado_en) ? 1 : String(a.creado_en) > String(b.creado_en) ? -1
-    : (Number(b.parte) || 0) !== (Number(a.parte) || 0) ? (Number(a.parte) || 0) - (Number(b.parte) || 0) : (b._fila || 0) - (a._fila || 0)));
+  }).sort(comparadorListadoOrdenes(datos, (a, b) => String(b.creado_en).localeCompare(String(a.creado_en))
+    || (Number(a.parte) || 0) - (Number(b.parte) || 0) || (b._fila || 0) - (a._fila || 0)));
+  const paginaOrdenes = lista.slice((pagina - 1) * porPagina, pagina * porPagina);
+  const idsPagina = new Set(paginaOrdenes.map((o) => o.id));
   const pagosPorOrden = {};
-  db.leer('Pagos').forEach((p) => { if (p.orden_compra_id) (pagosPorOrden[p.orden_compra_id] = pagosPorOrden[p.orden_compra_id] || []).push(p.numero); });
+  if (idsPagina.size) db.leer('Pagos').forEach((p) => {
+    if (idsPagina.has(p.orden_compra_id)) (pagosPorOrden[p.orden_compra_id] = pagosPorOrden[p.orden_compra_id] || []).push(p.numero);
+  });
   return {
     total: lista.length, pagina, por_pagina: porPagina,
     monto_total: redondear2(lista.filter((o) => o.estado !== ESTADO_ANULADA).reduce((s, o) => s + (o.total_final || 0), 0)),
-    registros: lista.slice((pagina - 1) * porPagina, pagina * porPagina).map((o) => ({
+    registros: paginaOrdenes.map((o) => ({
       id: o.id, tipo: o.tipo, numero: o.numero || null, fecha: o.fecha || '', registrada_en: o.creado_en, registrada_por: o.creado_por,
       beneficiario: o.beneficiario, tipo_doc: o.tipo_doc,
       documento: o.documento, concepto: o.concepto, total_final: o.total_final, monto_divisa: o.monto_divisa,
       unidad_solicitante: o.unidad_solicitante, estado: o.estado, pdf_url: o.pdf_url, pagos: pagosPorOrden[o.id] || [],
-      llenar_a_mano: o.llenar_a_mano === true, parte: Number(o.parte) || 0, partes: Number(o.partes) || 0
+      llenar_a_mano: o.llenar_a_mano === true, parte: Number(o.parte) || 0, partes: Number(o.partes) || 0,
+      excepcion_manual: Boolean(o.excepcion_manual)
     }))
   };
 }
@@ -3378,7 +3553,8 @@ function ocGuardar(datos, usuario) {
       const g = db.insertar('OrdenesCompra', orden, usuario.email);
       auditar(usuario, 'ORDEN_COMPRA', 'CREAR', g.id, {
         tipo: orden.tipo, numero: orden.numero || 'sin número', beneficiario: orden.beneficiario, total: orden.total_final,
-        llenar_a_mano: orden.llenar_a_mano, parte: orden.partes ? `${orden.parte} de ${orden.partes}` : undefined
+        llenar_a_mano: orden.llenar_a_mano, parte: orden.partes ? `${orden.parte} de ${orden.partes}` : undefined,
+        excepcion_manual: orden.excepcion_manual || undefined
       });
       return g;
     });
@@ -3404,7 +3580,9 @@ function generarPdfOC(orden, usuario) {
   const parte = orden.partes > 1 ? `_parte${orden.parte}de${orden.partes}` : '';
   const nombre = `${prefijo}_${orden.numero || 'SN'}_${orden.fecha || String(orden.creado_en || hoyISO()).substring(0, 10)}_${nombreArchivoSeguro(orden.beneficiario)}${parte}${version > 1 ? '_v' + version : ''}`;
   const archivo = guardarPdf(html, nombre, carpetaDocumentos(prefijo, orden.fecha || String(orden.creado_en || hoyISO()).substring(0, 10)));
-  const r = db.actualizar('OrdenesCompra', orden.id, { pdf_id: archivo.id, pdf_url: archivo.url, pdf_version: version }, usuario.email);
+  const r = db.actualizar('OrdenesCompra', orden.id, {
+    pdf_id: archivo.id, pdf_url: archivo.url, pdf_version: version, pdf_huella: hashTexto(html)
+  }, usuario.email);
   auditar(usuario, 'ORDEN_COMPRA', version > 1 ? 'REGENERAR_PDF' : 'GENERAR_PDF', orden.id, { numero: orden.numero, tipo: orden.tipo, version, archivo: archivo.id });
   return { orden: r.despues, pdf_url: archivo.url, html };
 }
@@ -3444,7 +3622,8 @@ function ocVistaPrevia(datos, usuario) {
     html: plantillaOrdenesCompra(ordenes.map((o) => datosPlantillaOC(o))),
     partes: ordenes.length,
     calculo: {
-      subtotal: suma('subtotal'), total_iva: suma('total_iva'), total_final: suma('total_final'),
+      subtotal: suma('subtotal'), total_iva: suma('total_iva'), total_exento: suma('total_exento'), total_general: suma('total_general'),
+      total_final: suma('total_final'),
       monto_divisa: ordenes.every((o) => o.monto_divisa !== null) ? suma('monto_divisa') : null, tasa_bcv: ordenes[0].tasa_bcv
     }
   };
@@ -3466,7 +3645,7 @@ function ocPdf(datos, usuario) {
  * Replican la grilla de las hojas originales: OP en 10 columnas iguales, OC/OS en 13 columnas.
  * El mismo HTML sirve para imprimir desde el navegador y para generar el PDF en Drive.
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.0.13-beta
+ * Versión: 1.1.0-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -3759,7 +3938,8 @@ function hojaOrdenCompra(d) {
     celda('PRECIO UNITARIO', { cs: 2, c: 'lbl gris', s: 'font-size:6.2pt' }), celda('SUB-TOTAL', { cs: 2, c: 'lbl gris', s: 'font-size:6.2pt' }),
     celda('I.V.A.', { cs: 2, c: 'lbl gris', s: 'font-size:6.2pt' }), celda('TOTAL', { cs: 2, c: 'lbl gris', s: 'font-size:6.2pt' })
   ], 12));
-  const altoItem = filasItems > 15 ? 8.5 : 10;
+  // Las planillas de 15 filas aprovechan el espacio para acercar las firmas al pie.
+  const altoItem = filasItems > 15 ? 8.5 : 17;
   for (let i = 0; i < filasItems; i++) {
     const it = items[i];
     const sombra = i % 2 === 1 ? ' gris' : '';
@@ -4825,4 +5005,67 @@ function adminResolverSolicitud(datos, usuario) {
   db.actualizar('SolicitudesAcceso', s.id, { estado: ESTADO_SOLICITUD.RECHAZADA, resuelto_por: usuario.email, resuelto_en: ahoraISO(), motivo }, usuario.email);
   auditar(usuario, 'ACCESOS', 'RECHAZAR', s.id, { email: s.email, motivo });
   return { estado: ESTADO_SOLICITUD.RECHAZADA };
+}
+
+
+/* ===================== 25_EmisionLote.gs ===================== */
+/**
+ * Módulo: Emisión de órdenes en lote
+ * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
+ * Versión: 1.1.0-beta
+ * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
+ */
+
+function emitirLoteOrdenes(datos, usuario, esPago) {
+  const ids = datos.ids;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 10 ||
+      ids.some((id) => typeof id !== 'string' || !id.trim() || id.length > 100)) {
+    throw new ErrorApp('Seleccione entre 1 y 10 órdenes por solicitud.', 'VALIDACION');
+  }
+  const tabla = esPago ? 'Pagos' : 'OrdenesCompra';
+  return db.conBloqueo(() => {
+    db.olvidar(tabla);
+    const emitidas = [];
+    const omitidas = [];
+    for (const id of new Set(ids)) {
+      let nombre = id;
+      try {
+        const orden = db.porId(tabla, id);
+        if (!orden) throw new ErrorApp('No se encontró la orden.', 'NO_ENCONTRADO');
+        nombre = (esPago ? 'OP' : orden.tipo) + (orden.numero ? ' ' + orden.numero : ' sin número');
+        if (orden.partes > 1) nombre += ` (parte ${orden.parte} de ${orden.partes})`;
+        if (orden.estado === ESTADO_ANULADA) throw new ErrorApp('La orden está anulada.', 'ESTADO');
+        const html = imprimirOrdenLote(orden, usuario, esPago);
+        emitidas.push({ id, nombre, html });
+      } catch (error) {
+        if (!(error instanceof ErrorApp)) console.error('No se pudo emitir la orden ' + id, String(error));
+        omitidas.push({
+          id, nombre,
+          motivo: error instanceof ErrorApp ? error.message : 'No se pudo generar el documento. Intente de nuevo.'
+        });
+      }
+    }
+    return { emitidas, omitidas };
+  });
+}
+
+function imprimirOrdenLote(orden, usuario, esPago) {
+  if (esPago) {
+    const problema = problemaCuadreOP(orden.op_calculo, orden.monto);
+    if (problema) throw new ErrorApp(problema, 'DESCUADRE');
+    if (!orden.op_generada) {
+      if (!esBorradorOP(orden)) throw new ErrorApp('Guarde primero el borrador de la orden.', 'ESTADO');
+      return generarPdfOP(orden, usuario).html;
+    }
+  } else if (!orden.pdf_url) {
+    return generarPdfOC(orden, usuario).html;
+  }
+
+  // Solo reutiliza una emisión si la impresión coincide con el documento que se guardó.
+  const huella = esPago ? orden.op_pdf_huella : orden.pdf_huella;
+  if (huella) {
+    const html = esPago ? plantillaOrdenPago(datosPlantillaOP(orden)) : plantillaOrdenCompra(datosPlantillaOC(orden));
+    if (hashTexto(html) === huella) return html;
+  }
+  throw new ErrorApp('La orden ya fue emitida. Abra el documento guardado o regenérelo desde su orden.', 'ESTADO');
 }

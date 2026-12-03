@@ -1257,7 +1257,7 @@ function autorizarCorreo() {
 
 const APP = {
   nombre: 'ERP Guanipa · Órdenes',
-  version: '1.1.5-beta',
+  version: '1.1.6-beta',
   zona: 'America/Caracas',
   nombreLibro: 'ERP Guanipa - Base de Datos',
   nombreCarpetaRaiz: 'ERP Guanipa - Documentos'
@@ -2424,7 +2424,7 @@ function recortarDetalle(detalle) {
 /**
  * Módulo: Credenciales locales, activación y sesiones revocables de Órdenes.
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.1.5-beta
+ * Versión: 1.1.6-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -2599,11 +2599,16 @@ function iniciarAccesoLocal(datos) {
 }
 
 function cambiarClaveTemporal(datos, token) {
-  const clave = datos.clave;
-  const longitud = typeof clave === 'string' && clave.length <= 256 ? Array.from(clave.normalize('NFC')).length : 0;
-  const comunes = ['123456789012345', '1234567890123456', 'passwordpassword', 'contraseñacontraseña', 'abcdefghijklmnop'];
-  if (longitud < 15 || longitud > 128 || !clave.trim() || /^(.)\1+$/u.test(clave) || comunes.includes(clave.trim().toLowerCase())) {
-    throw new ErrorApp('Elija una frase de contraseña de 15 a 128 caracteres que no sea una repetición.', 'VALIDACION');
+  if (datos.confirmacion === undefined) {
+    throw new ErrorApp('Recargue Órdenes y vuelva a confirmar la contraseña.', 'VALIDACION');
+  }
+  const clave = typeof datos.clave === 'string' && datos.clave.length <= 256 ? datos.clave.normalize('NFC') : '';
+  const longitud = Array.from(clave).length;
+  if (longitud < 8 || longitud > 128 || !/\p{Lu}/u.test(clave) || !/[\p{P}\p{S}]/u.test(clave)) {
+    throw new ErrorApp('Use entre 8 y 128 caracteres, con al menos una mayúscula y un símbolo.', 'VALIDACION');
+  }
+  if (typeof datos.confirmacion !== 'string' || datos.confirmacion.length > 256 || clave !== datos.confirmacion.normalize('NFC')) {
+    throw new ErrorApp('Las contraseñas deben coincidir.', 'VALIDACION');
   }
   return db.conBloqueo(() => {
     const { usuario, cuenta, sesion } = sesionAccesoLocal(token);

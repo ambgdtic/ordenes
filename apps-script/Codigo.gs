@@ -2,7 +2,7 @@
 /**
  * Módulo: Configuración general y catálogos base
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes (Pago, Compra y Servicio)
- * Versión: 1.1.0-beta
+ * Versión: 1.1.1-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -28,7 +28,7 @@ function autorizarCorreo() {
 
 const APP = {
   nombre: 'ERP Guanipa · Órdenes',
-  version: '1.1.0-beta',
+  version: '1.1.1-beta',
   zona: 'America/Caracas',
   nombreLibro: 'ERP Guanipa - Base de Datos',
   nombreCarpetaRaiz: 'ERP Guanipa - Documentos'
@@ -1871,7 +1871,7 @@ function tasasImportarHistoricoApi(datos, usuario) {
  * Reglas: cédula V/E de 6 a 8 dígitos, RIF J/G/C de 9 dígitos, cuenta de 20 dígitos de un banco existente.
  * Los datos con errores se guardan marcados (vienen de migraciones y conciliaciones) y salen primero en la lista.
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.0.7-beta
+ * Versión: 1.1.1-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 
@@ -2047,7 +2047,12 @@ function beneficiariosGuardar(datos, usuario) {
   return db.conBloqueo(() => {
     const duplicado = db.primero('Beneficiarios', (b) => b.tipo_doc === limpio.tipo_doc &&
       mismoDocumento(b.tipo_doc, b.documento, limpio.tipo_doc, limpio.documento) && b.id !== datos.id);
-    if (duplicado) throw new ErrorApp(`Ya existe un beneficiario con el documento ${limpio.tipo_doc}-${documentoConPuntos(limpio.documento, limpio.tipo_doc)}: ${duplicado.nombre}.`, 'DUPLICADO');
+    if (duplicado) {
+      if (!datos.id && datos.reutilizar_existente === true && duplicado.activo !== false) {
+        return Object.assign(conProblemas(duplicado), { existente: true });
+      }
+      throw new ErrorApp(`Ya existe un beneficiario con el documento ${limpio.tipo_doc}-${documentoConPuntos(limpio.documento, limpio.tipo_doc)}: ${duplicado.nombre}.`, 'DUPLICADO');
+    }
     let guardado;
     if (datos.id) {
       const r = db.actualizar('Beneficiarios', datos.id, Object.assign(limpio, { activo: datos.activo !== false }), usuario.email);

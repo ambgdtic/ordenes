@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes (Pago, Compra y Servicio)
-  Versión: 1.1.8-beta
+  Versión: 1.1.9-beta
   © 2026 Soluciones AFFINITY. Todos los derechos reservados.
 -->
 <html lang="es">
@@ -705,7 +705,8 @@ function listadoOrdenes(cont, filtros, { accion, titulo, elegible, describir, ap
   };
 }
 
-function editorExcepcion(prefijo, campos, inicial = null, contenido = '') {
+function editorExcepcion(prefijo, campos, inicial = null, contenido = '', plegada = false) {
+  let activa = Boolean(inicial);
   let el;
   const etiquetas = new Map(campos);
   const boton = () => $(`#${prefijo}-manual`, el);
@@ -716,8 +717,8 @@ function editorExcepcion(prefijo, campos, inicial = null, contenido = '') {
 
   return {
     html: `<div class="mt-3">
-      <button type="button" class="btn btn-chico" id="${prefijo}-manual" aria-controls="${prefijo}-manual-campos" aria-expanded="${Boolean(inicial)}">${ico('pencil')} ${inicial ? 'Quitar excepción manual' : 'Registrar excepción'}</button>
-      <fieldset id="${prefijo}-manual-campos" class="mt-3 space-y-2" ${inicial ? '' : 'hidden'}>
+      <button type="button" class="btn btn-chico" id="${prefijo}-manual" aria-controls="${prefijo}-manual-campos" aria-expanded="${activa && !plegada}">${ico('pencil')} ${activa && !plegada ? 'Quitar excepción manual' : 'Registrar excepción'}</button>
+      <fieldset id="${prefijo}-manual-campos" class="mt-3 space-y-2" ${activa && !plegada ? '' : 'hidden'}>
         <legend class="font-semibold">Excepción manual</legend>
         <p class="suave text-xs">Deje en blanco los importes que deben calcularse automáticamente.</p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -739,6 +740,7 @@ function editorExcepcion(prefijo, campos, inicial = null, contenido = '') {
       });
     },
     activar(activar) {
+      activa = activar;
       if (activar === !bloque().hidden) return;
       bloque().hidden = !activar;
       boton().setAttribute('aria-expanded', String(activar));
@@ -754,7 +756,7 @@ function editorExcepcion(prefijo, campos, inicial = null, contenido = '') {
     },
     tieneImportes() { return importes().length > 0; },
     leer() {
-      if (bloque().hidden) return null;
+      if (!activa) return null;
       const excepcion = { motivo: motivo().value.trim() };
       importes().forEach((input) => {
         const campo = input.dataset.manualMonto;
@@ -1160,6 +1162,7 @@ const Sesion = (() => {
 
 /* ---------- Aplicación ---------- */
 const NOVEDADES_ORDENES = new Map([
+  ['1.1.9-beta', ['Anexe anticipos sin abrir Excepción manual ni indicar un motivo.']],
   ['1.1.8-beta', [
     'La OP final permite anexar varios anticipos del mismo proveedor por correlativo y descontarlos del saldo.',
     'La plantilla muestra el importe en la fila Anticipo e imprime el documento de Firma personal con prefijo V.'
@@ -2117,17 +2120,22 @@ const Pagos = (() => {
     const anexados = new Map(inicial.anticipos_aplicados.map((a) => [a.id, a]));
     let disponiblesAnticipo = null;
     let errorSugerencias = false;
+    const manual = inicial.excepcion_manual;
+    const tieneAjustes = manual && ([manual.base_imponible, manual.iva, manual.total_factura, manual.monto_empresa, fondoManual]
+      .some((valor) => valor != null) || Object.keys(manual.retenciones || {}).length > 0);
+    let selectorAnticiposAbierto = anexados.size > 0;
     const excepcion = editorExcepcion('op', [
       ['base_imponible', 'Base imponible (Bs.)'], ['iva', 'IVA (Bs.)'], ['total_factura', 'Total factura (Bs.)'], ['monto_empresa', 'Neto antes de anticipos (Bs.)'],
       ...cat.retenciones.filter((r) => !r.fila_titulo).map((r) => [`retenciones.${r.codigo}`, r.nombre])
-    ], inicial.excepcion_manual || (anexados.size ? {} : null), `
+    ], tieneAjustes ? manual : null, '', true);
+    const panelAnticipos = `
       <div id="op-anexos" class="tarjeta p-3 space-y-2" hidden>
         <label class="etiqueta" for="op-buscar-anticipo">Anticipos del proveedor</label>
         <input id="op-buscar-anticipo" class="campo" inputmode="numeric" placeholder="Buscar por correlativo">
         <p class="suave text-xs">Seleccione las OP que desea anexar. El total se descontará del neto.</p>
         <p id="op-anticipo-estado" class="suave text-sm" role="status"></p>
         <div id="op-lista-anticipos" class="space-y-2"></div>
-      </div>`);
+      </div>`;
     const opcionesOrden = (ordenes, elegida) => ui.opciones(ordenes.map((o) => ({ valor: o.id, texto: `${o.tipo === 'COMPRA' ? 'OC' : 'OS'} N° ${o.numero || '—'} · ${fmt.bs(o.total_final)}` })), elegida, 'Ninguna');
     const vinculada = ov || (inicial.orden_compra_id ? { id: inicial.orden_compra_id } : null);
     const lineas = [0, 1, 2].map((i) => (inicial.imputacion.lineas || [])[i] || {});
@@ -2180,6 +2188,7 @@ const Pagos = (() => {
                 </div>
               </div>
               <button type="button" class="btn btn-chico mt-2" id="op-ver-anticipos" hidden></button>
+              ${panelAnticipos}
               ${excepcion.html}
               </div>
             </fieldset>
@@ -2214,7 +2223,7 @@ const Pagos = (() => {
     const sugerenciaAnticipos = $('#op-ver-anticipos', el);
     const disponiblesPorId = () => new Map((disponiblesAnticipo || []).map((a) => [a.id, a]));
     const esRevisionVigente = (a) => disponiblesPorId().get(a.id)?.monto === a.monto;
-    const anticiposActivos = () => conFactura() && !$('#op-manual-campos', el).hidden ? [...anexados.values()] : [];
+    const anticiposActivos = () => conFactura() ? [...anexados.values()] : [];
     const pintarOpcionesAnticipo = () => {
       const filtro = filtroAnticipos.value.trim();
       const filas = new Map(disponiblesPorId());
@@ -2282,7 +2291,7 @@ const Pagos = (() => {
       const d = leer();
       const vinculacion = validarAnticipos(d);
       if (vinculacion) return vinculacion;
-      const error = d.excepcion_manual ? excepcion.validar(!d.anticipo_ids.length && (!k.conFactura || fondoManual === null)) : '';
+      const error = d.excepcion_manual ? excepcion.validar((!k.conFactura || fondoManual === null)) : '';
       if (error) return error;
       return '';
     };
@@ -2292,9 +2301,9 @@ const Pagos = (() => {
       $('#op-tipo-factura', el).hidden = esAnticipo;
       $('#op-bloque-anticipo', el).hidden = !esAnticipo;
       $('#op-bloque-factura', el).hidden = !factura;
-      $('#op-anexos', el).hidden = !factura;
+      $('#op-anexos', el).hidden = !factura || !selectorAnticiposAbierto;
       const sugeridas = disponiblesAnticipo || [];
-      sugerenciaAnticipos.hidden = !factura || (!sugeridas.length && !anexados.size) || !$('#op-manual-campos', el).hidden;
+      sugerenciaAnticipos.hidden = !factura || (!sugeridas.length && !anexados.size);
       sugerenciaAnticipos.textContent = sugeridas.length === 1
         ? `La OP ${sugeridas[0].numero} es un anticipo. ¿Desea anexarla?`
         : `Revisar anticipos del proveedor (${sugeridas.length})`;
@@ -2350,7 +2359,7 @@ const Pagos = (() => {
       $('#op-motivo', el).textContent = motivo;
     };
     excepcion.conectar(el, (activa) => { if (!activa) fondoManual = null; pintar(); });
-    sugerenciaAnticipos.addEventListener('click', () => { excepcion.activar(true); pintar(); filtroAnticipos.focus(); });
+    sugerenciaAnticipos.addEventListener('click', () => { selectorAnticiposAbierto = !selectorAnticiposAbierto; pintar(); if (selectorAnticiposAbierto) filtroAnticipos.focus(); });
     filtroAnticipos.addEventListener('input', pintarOpcionesAnticipo);
     listaAnticipos.addEventListener('change', (ev) => {
       const idAnticipo = ev.target.dataset.opAnexo;
@@ -2376,8 +2385,12 @@ const Pagos = (() => {
     });
     if ($('#op-fn', el)) {
       $('#op-fn', el).addEventListener('change', (ev) => {
+        if (!excepcion.leer()) {
+          ev.currentTarget.checked = !ev.currentTarget.checked;
+          ui.toast('Abra Registrar excepción para ajustar Fondo Negro Primero.', 'aviso');
+          return;
+        }
         fondoManual = ev.currentTarget.checked;
-        excepcion.activar(true);
         pintar();
       });
       $('#op-fn-auto', el).addEventListener('click', () => {
@@ -2403,7 +2416,7 @@ const Pagos = (() => {
       const datos = leer();
       const error = anticipo()
         ? (montoAnticipoValido(datos.monto_anticipo) ? '' : errorAnticipo)
-        : validarAnticipos(datos) || (datos.excepcion_manual ? excepcion.validar(!datos.anticipo_ids.length && (!conFactura() || fondoManual === null)) : '');
+        : validarAnticipos(datos) || (datos.excepcion_manual ? excepcion.validar((!conFactura() || fondoManual === null)) : '');
       if (error) { ui.toast(error, 'aviso'); return; }
       const btn = ev.currentTarget;
       ui.ocupado(btn, true);

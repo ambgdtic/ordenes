@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes (Pago, Compra y Servicio)
-  Versión: 1.1.7-beta
+  Versión: 1.1.8-beta
   © 2026 Soluciones AFFINITY. Todos los derechos reservados.
 -->
 <html lang="es">
@@ -255,7 +255,7 @@ function idUnico() { return (window.crypto && crypto.randomUUID) ? crypto.random
 
 /* ---------- Reglas de documentos (las mismas del servidor) ---------- */
 const TIPOS_DOCUMENTO = ['V', 'E', 'J', 'G', 'P', 'C'].map((tipo) => ({ valor: tipo, texto: tipo }))
-  .concat({ valor: 'FP', texto: 'Firma personal · RIF' });
+  .concat({ valor: 'FP', texto: 'Firma personal' });
 const reglas = {
   /** Dígito verificador del RIF (SENIAT, módulo 11). Null para C o datos no válidos. */
   digitoRif(tipo, cuerpo) {
@@ -705,7 +705,7 @@ function listadoOrdenes(cont, filtros, { accion, titulo, elegible, describir, ap
   };
 }
 
-function editorExcepcion(prefijo, campos, inicial = null) {
+function editorExcepcion(prefijo, campos, inicial = null, contenido = '') {
   let el;
   const etiquetas = new Map(campos);
   const boton = () => $(`#${prefijo}-manual`, el);
@@ -724,6 +724,7 @@ function editorExcepcion(prefijo, campos, inicial = null) {
           ${campos.map(([campo, etiqueta], i) => `<div><label class="etiqueta" for="${prefijo}-manual-${i}">${esc(etiqueta)}</label>
             <input id="${prefijo}-manual-${i}" data-manual-monto="${esc(campo)}" class="campo num" inputmode="decimal" value="${esc(fmt.num(monto(inicial || {}, campo)))}"></div>`).join('')}
         </div>
+        ${contenido}
         <label class="etiqueta" for="${prefijo}-manual-motivo">Motivo de la excepción</label>
         <textarea id="${prefijo}-manual-motivo" rows="2" class="campo" maxlength="500">${esc(inicial?.motivo || '')}</textarea>
       </fieldset>
@@ -1159,6 +1160,10 @@ const Sesion = (() => {
 
 /* ---------- Aplicación ---------- */
 const NOVEDADES_ORDENES = new Map([
+  ['1.1.8-beta', [
+    'La OP final permite anexar varios anticipos del mismo proveedor por correlativo y descontarlos del saldo.',
+    'La plantilla muestra el importe en la fila Anticipo e imprime el documento de Firma personal con prefijo V.'
+  ]],
   ['1.1.7-beta', [
     'En Beneficiarios, elija Firma personal para registrar a un proveedor con su RIF de nueve dígitos.',
     'En una Orden de Pago, elija Anticipo para indicar un importe sin IVA ni retenciones.'
@@ -1810,9 +1815,11 @@ const Pagos = (() => {
     });
     const totalRet = r2(filas.reduce((s, f) => s + (f.valor_retencion || 0), 0));
     const filaIva = filas.find((f) => f.codigo === 'IVA');
-    const empresa = normalizar(manual.monto_empresa) ?? (base > 0 ? r2(total - totalRet) : null);
+    const neto = normalizar(manual.monto_empresa) ?? (base > 0 ? r2(total - totalRet) : null);
+    const totalAnticipos = entrada.total_anticipos || 0;
+    const empresa = neto === null ? null : r2(neto - totalAnticipos);
     return {
-      conFactura, base, iva, total, filas, totalRet, empresa, fondoNegro,
+      conFactura, base, iva, total, filas, totalRet, empresa, fondoNegro, totalAnticipos,
       restanteIva: base > 0 ? (filaIva && filaIva.seleccionada ? r2(iva - filaIva.valor_retencion) : 0) : null,
       diferencia: empresa !== null ? r2(pagado - empresa) : null
     };
@@ -1832,7 +1839,7 @@ const Pagos = (() => {
 
   function estadoOrden(p) {
     const excepcion = p.excepcion_manual ? ' <span class="pill pill-aviso">Excepción manual</span>' : '';
-    return estadoPill(p) + excepcion;
+    return estadoPill(p) + (p.anticipo ? ' <span class="pill pill-info">Anticipo</span>' : '') + excepcion;
   }
 
   /* ---------- Lista ---------- */
@@ -2102,14 +2109,25 @@ const Pagos = (() => {
       imputacion: p.op_imputacion || { fecha: '', lineas: [] },
       estimada: p.op_estimada === true,
       excepcion_manual: p.op_calculo?.excepcion_manual || null,
+      anticipos_aplicados: p.op_calculo?.anticipos_aplicados || [],
       fondo_negro_manual: p.op_calculo?.fondo_negro_manual ?? null
     }, guardado || {});
     if (inicial.con_factura === undefined) inicial.con_factura = conFacturaInicial(p, cat);
     let fondoManual = inicial.fondo_negro_manual ?? null;
+    const anexados = new Map(inicial.anticipos_aplicados.map((a) => [a.id, a]));
+    let disponiblesAnticipo = null;
+    let errorSugerencias = false;
     const excepcion = editorExcepcion('op', [
-      ['base_imponible', 'Base imponible (Bs.)'], ['iva', 'IVA (Bs.)'], ['total_factura', 'Total factura (Bs.)'], ['monto_empresa', 'Neto administrativo (Bs.)'],
+      ['base_imponible', 'Base imponible (Bs.)'], ['iva', 'IVA (Bs.)'], ['total_factura', 'Total factura (Bs.)'], ['monto_empresa', 'Neto antes de anticipos (Bs.)'],
       ...cat.retenciones.filter((r) => !r.fila_titulo).map((r) => [`retenciones.${r.codigo}`, r.nombre])
-    ], inicial.excepcion_manual);
+    ], inicial.excepcion_manual || (anexados.size ? {} : null), `
+      <div id="op-anexos" class="tarjeta p-3 space-y-2" hidden>
+        <label class="etiqueta" for="op-buscar-anticipo">Anticipos del proveedor</label>
+        <input id="op-buscar-anticipo" class="campo" inputmode="numeric" placeholder="Buscar por correlativo">
+        <p class="suave text-xs">Seleccione las OP que desea anexar. El total se descontará del neto.</p>
+        <p id="op-anticipo-estado" class="suave text-sm" role="status"></p>
+        <div id="op-lista-anticipos" class="space-y-2"></div>
+      </div>`);
     const opcionesOrden = (ordenes, elegida) => ui.opciones(ordenes.map((o) => ({ valor: o.id, texto: `${o.tipo === 'COMPRA' ? 'OC' : 'OS'} N° ${o.numero || '—'} · ${fmt.bs(o.total_final)}` })), elegida, 'Ninguna');
     const vinculada = ov || (inicial.orden_compra_id ? { id: inicial.orden_compra_id } : null);
     const lineas = [0, 1, 2].map((i) => (inicial.imputacion.lineas || [])[i] || {});
@@ -2161,6 +2179,7 @@ const Pagos = (() => {
                   </div>` : ''}
                 </div>
               </div>
+              <button type="button" class="btn btn-chico mt-2" id="op-ver-anticipos" hidden></button>
               ${excepcion.html}
               </div>
             </fieldset>
@@ -2190,6 +2209,31 @@ const Pagos = (() => {
     const anticipo = () => $('#op-anticipo', el).checked;
     const conFactura = () => !anticipo() && $('#op-confac', el).checked;
     const campoAnticipo = $('#op-monto-anticipo', el);
+    const filtroAnticipos = $('#op-buscar-anticipo', el);
+    const listaAnticipos = $('#op-lista-anticipos', el);
+    const sugerenciaAnticipos = $('#op-ver-anticipos', el);
+    const disponiblesPorId = () => new Map((disponiblesAnticipo || []).map((a) => [a.id, a]));
+    const esRevisionVigente = (a) => disponiblesPorId().get(a.id)?.monto === a.monto;
+    const anticiposActivos = () => conFactura() && !$('#op-manual-campos', el).hidden ? [...anexados.values()] : [];
+    const pintarOpcionesAnticipo = () => {
+      const filtro = filtroAnticipos.value.trim();
+      const filas = new Map(disponiblesPorId());
+      anexados.forEach((a, clave) => filas.set(clave, a));
+      $('#op-anticipo-estado', el).textContent = errorSugerencias ? 'No se pudieron consultar los anticipos. Vuelva a abrir la OP para reintentar.'
+        : disponiblesAnticipo === null ? 'Buscando anticipos…'
+        : filas.size ? '' : 'Este proveedor no tiene anticipos disponibles.';
+      listaAnticipos.innerHTML = [...filas.values()]
+        .filter((a) => anexados.has(a.id) || String(a.numero).includes(filtro))
+        .map((a) => {
+          const elegido = anexados.has(a.id);
+          const estado = a.emitida ? 'Emitida' : 'Borrador';
+          const aviso = elegido && disponiblesAnticipo && !esRevisionVigente(a)
+            ? '<span class="pill pill-aviso">Cambió o dejó de estar disponible. Quite el vínculo y revise.</span>' : '';
+          return `<label class="check"><input type="checkbox" data-op-anexo="${esc(a.id)}" ${elegido ? 'checked' : ''}>
+            <span><strong>OP ${esc(a.numero)}</strong> · ${esc(fmt.fecha(a.fecha))} · ${esc(fmt.bs(a.monto))} · ${estado} ${aviso}</span></label>`;
+        }).join('');
+      if (filtro && filas.size && !listaAnticipos.children.length) listaAnticipos.textContent = 'No se encontró ese correlativo.';
+    };
     const montoAnticipoValido = (monto) => Math.round(monto * 100) > 0 && Number.isSafeInteger(Math.round(monto * 100));
     const errorAnticipo = 'Indique un monto de anticipo válido y mayor que cero.';
     const seleccionOrden = $('#op-oc', el);
@@ -2199,13 +2243,20 @@ const Pagos = (() => {
       const disponibles = vinculada && !registros.some((o) => o.id === vinculada.id) ? [vinculada, ...registros] : registros;
       seleccionOrden.innerHTML = opcionesOrden(disponibles, elegida);
     }).catch(() => { /* Se conserva la orden vinculada si falla la consulta. */ });
-    const leer = () => ({
+    const leer = () => {
+      const anticipos = anticiposActivos();
+      const manual = anticipo() ? null : excepcion.leer();
+      const excepcionManual = anticipos.length && !excepcion.tieneImportes() && !manual?.motivo && fondoManual === null ? null : manual;
+      return ({
       id, monto_anticipo: anticipo() ? fmt.aNumero(campoAnticipo.value) : null,
+      anticipo_ids: anticipos.map((a) => a.id),
+      anticipos_revision: anticipos.map(({ id, monto }) => ({ id, monto })),
+      total_anticipos: r2(anticipos.reduce((sum, a) => sum + a.monto, 0)),
       con_factura: conFactura(), estimada: conFactura() && $('#op-estimada', el).checked,
       factura: conFactura() ? $('#op-fac', el).value.trim() : '',
       base_imponible: conFactura() ? fmt.aNumero($('#op-base', el).value) : null,
       retenciones: conFactura() ? $$('#op-rets input[type=checkbox]:checked', el).map((c) => c.value) : [],
-      excepcion_manual: anticipo() ? null : excepcion.leer(), fondo_negro_manual: conFactura() ? fondoManual : null,
+      excepcion_manual: excepcionManual, fondo_negro_manual: conFactura() ? fondoManual : null,
       contrato: $('#op-con', el).value.trim(), orden_compra_id: $('#op-oc', el).value,
       imputacion: {
         fecha: $('#op-fimp', el).value,
@@ -2215,13 +2266,23 @@ const Pagos = (() => {
           return l;
         }).filter((l) => Object.values(l).some((v) => v))
       }
-    });
+      });
+    };
+    const validarAnticipos = (d) => {
+      if (!d.anticipo_ids.length) return '';
+      if (!disponiblesAnticipo) return 'Espere a que se verifiquen los anticipos anexados.';
+      return anticiposActivos().some((a) => !esRevisionVigente(a))
+        ? 'Revise los anticipos que cambiaron antes de guardar.' : '';
+    };
     /** Devuelve el motivo por el que no se puede generar, o '' si se puede. */
     const motivoBloqueo = (k) => {
       if (faltan.length) return `Complete primero: ${faltan.join(', ')}.`;
       if (k.conFactura && !(k.base > 0)) return 'Indique la base imponible, o desmarque "tiene factura".';
       if (k.diferencia !== null && Math.abs(k.diferencia) > tol) return `El neto no cuadra con lo pagado (diferencia ${fmt.bs(k.diferencia)}).`;
-      const error = excepcion.validar(!k.conFactura || fondoManual === null);
+      const d = leer();
+      const vinculacion = validarAnticipos(d);
+      if (vinculacion) return vinculacion;
+      const error = d.excepcion_manual ? excepcion.validar(!d.anticipo_ids.length && (!k.conFactura || fondoManual === null)) : '';
       if (error) return error;
       return '';
     };
@@ -2231,10 +2292,16 @@ const Pagos = (() => {
       $('#op-tipo-factura', el).hidden = esAnticipo;
       $('#op-bloque-anticipo', el).hidden = !esAnticipo;
       $('#op-bloque-factura', el).hidden = !factura;
+      $('#op-anexos', el).hidden = !factura;
+      const sugeridas = disponiblesAnticipo || [];
+      sugerenciaAnticipos.hidden = !factura || (!sugeridas.length && !anexados.size) || !$('#op-manual-campos', el).hidden;
+      sugerenciaAnticipos.textContent = sugeridas.length === 1
+        ? `La OP ${sugeridas[0].numero} es un anticipo. ¿Desea anexarla?`
+        : `Revisar anticipos del proveedor (${sugeridas.length})`;
       excepcion.filtrarCampos((campo) => factura || campo === 'monto_empresa');
       const d = leer();
       borrador.guardar('op:' + id, Object.assign({}, d, { monto_anticipo: esAnticipo ? (d.monto_anticipo || 0) : null,
-        texto_anticipo: campoAnticipo.value, con_factura: $('#op-confac', el).checked,
+        texto_anticipo: campoAnticipo.value, anticipos_aplicados: anticiposActivos(), con_factura: $('#op-confac', el).checked,
         base_imponible: $('#op-base', el).value, retenciones: $$('#op-rets input[type=checkbox]:checked', el).map((c) => c.value) }));
       if (esAnticipo) {
         const valido = montoAnticipoValido(d.monto_anticipo);
@@ -2251,7 +2318,7 @@ const Pagos = (() => {
       }
       const k = calcularOP(d, cat.retenciones, cat.iva_pct, p.monto, umbral);
       const auto = d.excepcion_manual ? calcularOP(Object.assign({}, d, { excepcion_manual: null, fondo_negro_manual: null }), cat.retenciones, cat.iva_pct, p.monto, umbral) : k;
-      excepcion.referencias({ base_imponible: auto.base, iva: auto.iva, total_factura: auto.total, monto_empresa: auto.empresa ?? p.monto,
+      excepcion.referencias({ base_imponible: auto.base, iva: auto.iva, total_factura: auto.total, monto_empresa: auto.empresa === null ? p.monto : r2(auto.empresa + auto.totalAnticipos),
         retenciones: Object.fromEntries(auto.filas.map((f) => [f.codigo, f.valor_retencion])) });
       if ($('#op-fn', el)) {
         $('#op-fn', el).checked = k.fondoNegro;
@@ -2271,6 +2338,7 @@ const Pagos = (() => {
           <div class="separador my-2"></div>
           ${k.filas.filter((f) => f.seleccionada).map((f) => fila(`− ${esc(f.nombre)}`, fmt.bs(f.valor_retencion))).join('') || '<p class="suave text-sm">Sin retenciones.</p>'}
           ${fila('Total retenciones', fmt.bs(k.totalRet), true)}
+          ${k.totalAnticipos ? fila('− Anticipos anexados', fmt.bs(k.totalAnticipos)) + fila('Total deducciones', fmt.bs(r2(k.totalRet + k.totalAnticipos)), true) : ''}
           ${fila('Monto a pagar a la empresa', fmt.bs(k.empresa), true)}
           ${fila('Monto restante del IVA', fmt.bs(k.restanteIva))}
           ${cuadre}`
@@ -2282,6 +2350,30 @@ const Pagos = (() => {
       $('#op-motivo', el).textContent = motivo;
     };
     excepcion.conectar(el, (activa) => { if (!activa) fondoManual = null; pintar(); });
+    sugerenciaAnticipos.addEventListener('click', () => { excepcion.activar(true); pintar(); filtroAnticipos.focus(); });
+    filtroAnticipos.addEventListener('input', pintarOpcionesAnticipo);
+    listaAnticipos.addEventListener('change', (ev) => {
+      const idAnticipo = ev.target.dataset.opAnexo;
+      if (!idAnticipo) return;
+      if (ev.target.checked) {
+        const candidato = disponiblesPorId().get(idAnticipo);
+        if (candidato) anexados.set(idAnticipo, candidato);
+      } else anexados.delete(idAnticipo);
+      pintarOpcionesAnticipo();
+      [...listaAnticipos.querySelectorAll('[data-op-anexo]')].find((control) => control.dataset.opAnexo === idAnticipo)?.focus();
+      pintar();
+    });
+    pintarOpcionesAnticipo();
+    api('op.anticipos', { id }, { silencioso: true }).then((r) => {
+      if (!el.isConnected) return;
+      disponiblesAnticipo = r.anticipos || [];
+      pintarOpcionesAnticipo();
+      pintar();
+    }).catch(() => {
+      if (!el.isConnected) return;
+      errorSugerencias = true;
+      pintarOpcionesAnticipo();
+    });
     if ($('#op-fn', el)) {
       $('#op-fn', el).addEventListener('change', (ev) => {
         fondoManual = ev.currentTarget.checked;
@@ -2311,7 +2403,7 @@ const Pagos = (() => {
       const datos = leer();
       const error = anticipo()
         ? (montoAnticipoValido(datos.monto_anticipo) ? '' : errorAnticipo)
-        : excepcion.validar(!conFactura() || fondoManual === null);
+        : validarAnticipos(datos) || (datos.excepcion_manual ? excepcion.validar(!datos.anticipo_ids.length && (!conFactura() || fondoManual === null)) : '');
       if (error) { ui.toast(error, 'aviso'); return; }
       const btn = ev.currentTarget;
       ui.ocupado(btn, true);

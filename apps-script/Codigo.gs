@@ -1257,7 +1257,7 @@ function autorizarCorreo() {
 
 const APP = {
   nombre: 'ERP Guanipa · Órdenes',
-  version: '1.1.6-beta',
+  version: '1.1.7-beta',
   zona: 'America/Caracas',
   nombreLibro: 'ERP Guanipa - Base de Datos',
   nombreCarpetaRaiz: 'ERP Guanipa - Documentos'
@@ -1626,12 +1626,14 @@ function limpiarDocumento(doc) {
 }
 
 function normalizarTipoDoc(tipo) {
-  const t = String(tipo || '').trim().toUpperCase().charAt(0);
+  const nombre = String(tipo || '').trim().toUpperCase();
+  if (nombre === 'FP' || nombre === 'FIRMA PERSONAL') return 'FP';
+  const t = nombre.charAt(0);
   return ['V', 'E', 'J', 'G', 'P', 'C'].indexOf(t) > -1 ? t : '';
 }
 
 function esRif(tipo) {
-  return ['J', 'G', 'C'].indexOf(normalizarTipoDoc(tipo)) > -1;
+  return ['J', 'G', 'C', 'FP'].indexOf(normalizarTipoDoc(tipo)) > -1;
 }
 
 /** Valor de la letra para el dígito verificador del RIF (SENIAT). C no tiene valor conocido: no se calcula. */
@@ -1672,6 +1674,7 @@ function completarRif(tipo, doc) {
 /** Forma de guardar: la cédula sin ceros a la izquierda; el RIF conserva sus 9 dígitos (con dígito verificador). */
 function normalizarDocumento(tipo, doc) {
   let d = soloDigitos(doc);
+  if (normalizarTipoDoc(tipo) === 'FP') return d;
   if (esRif(tipo)) {
     while (d.length > 9 && d.charAt(0) === '0') d = d.substring(1);
     return d;
@@ -1700,8 +1703,15 @@ function estadoDocumento(tipo, doc) {
   return d.length >= 5 && d.length <= 12 ? 'VÁLIDO' : `ERROR (PASAPORTE DE ${d.length} DÍG.)`;
 }
 
+function validarRifFirmaPersonal(tipo, documento) {
+  if (normalizarTipoDoc(tipo) === 'FP' && estadoDocumento(tipo, documento) !== 'VÁLIDO') {
+    throw new ErrorApp('El RIF de una firma personal debe tener 9 dígitos.', 'VALIDACION');
+  }
+}
+
 /** Número comparable: el RIF por su cuerpo de 8 dígitos (sin verificador); la cédula sin ceros. */
 function nucleoDocumento(tipo, doc) {
+  if (normalizarTipoDoc(tipo) === 'FP') return soloDigitos(doc);
   return esRif(tipo) ? partesRif(doc).cuerpo.replace(/^0+/, '') : limpiarDocumento(doc);
 }
 
@@ -1710,6 +1720,9 @@ function nucleoDocumento(tipo, doc) {
  * sin ceros a la izquierda, o con un verificador distinto (el registro puede tenerlo mal).
  */
 function mismoDocumento(tipoA, docA, tipoB, docB) {
+  const fpA = normalizarTipoDoc(tipoA) === 'FP';
+  const fpB = normalizarTipoDoc(tipoB) === 'FP';
+  if (fpA || fpB) return fpA && fpB && soloDigitos(docA).length === 9 && soloDigitos(docA) === soloDigitos(docB);
   const a = limpiarDocumento(docA);
   const b = limpiarDocumento(docB);
   if (!a || !b) return false;
@@ -3489,7 +3502,7 @@ function buscarBeneficiario(tipo, documento) {
     const exacto = mismoTipo.find((b) => limpiarDocumento(b.documento) === limpiarDocumento(documento));
     return exacto || mismoTipo[0];
   }
-  const porNumero = lista.filter((b) => mismoDocumento(t || b.tipo_doc, documento, b.tipo_doc, b.documento));
+  const porNumero = lista.filter((b) => b.tipo_doc !== 'FP' && mismoDocumento(t || b.tipo_doc, documento, b.tipo_doc, b.documento));
   return porNumero.length === 1 ? porNumero[0] : null;
 }
 
@@ -3497,8 +3510,9 @@ function validarBeneficiario(datos) {
   const tipo = normalizarTipoDoc(datos.tipo_doc);
   const documento = normalizarDocumento(tipo, datos.documento);
   const nombre = normalizarNombre(datos.nombre);
-  if (!tipo) throw new ErrorApp('Seleccione el tipo de documento (V, E, J, G o P).', 'VALIDACION');
+  if (!tipo) throw new ErrorApp('Seleccione el tipo de documento.', 'VALIDACION');
   if (!documento) throw new ErrorApp('Indique el número de cédula o RIF.', 'VALIDACION');
+  validarRifFirmaPersonal(tipo, documento);
   if (nombre.length < 3) throw new ErrorApp('Indique el nombre o razón social.', 'VALIDACION');
   const cuentaDigitos = soloDigitos(datos.cuenta);
   return {
@@ -3521,9 +3535,11 @@ function sincronizarBeneficiarioDesdePago(pago, usuario, soloAlta) {
   const doc = normalizarDocumento(tipo, pago.documento);
   const nombre = normalizarNombre(pago.beneficiario);
   if (!tipo || !doc || nombre.length < 3) return null;
+  validarRifFirmaPersonal(tipo, doc);
   const cuenta = soloDigitos(pago.cuenta);
   const porId = pago.beneficiario_id ? db.porId('Beneficiarios', pago.beneficiario_id) : null;
-  const existente = porId || buscarBeneficiario(tipo, doc);
+  const vinculado = porId && ((tipo !== 'FP' && porId.tipo_doc !== 'FP') || mismoDocumento(tipo, doc, porId.tipo_doc, porId.documento));
+  const existente = vinculado ? porId : buscarBeneficiario(tipo, doc);
   if (!existente) {
     return db.insertar('Beneficiarios', {
       tipo_doc: tipo, documento: doc, nombre,
@@ -3560,8 +3576,8 @@ function categoriaSugerida(tipo, documento) {
     db.leer('Pagos').forEach((p) => {
       if (!p.categoria || p.estado === 'ANULADA') return;
       const d = soloDigitos(p.documento);
-      const claves = [limpiarDocumento(d)];
-      if (esRif(p.tipo_doc) && d.length === 9) claves.push(limpiarDocumento(d.substring(0, 8)));
+      const claves = p.tipo_doc === 'FP' ? ['FP:' + d] : [limpiarDocumento(d)];
+      if (p.tipo_doc !== 'FP' && esRif(p.tipo_doc) && d.length === 9) claves.push(limpiarDocumento(d.substring(0, 8)));
       claves.forEach((k) => {
         if (!k) return;
         if (!fechas[k] || p.fecha >= fechas[k]) { fechas[k] = p.fecha; memoCategorias[k] = p.categoria; }
@@ -3569,6 +3585,7 @@ function categoriaSugerida(tipo, documento) {
     });
   }
   const d = soloDigitos(documento);
+  if (normalizarTipoDoc(tipo) === 'FP') return memoCategorias['FP:' + d] || '';
   return memoCategorias[doc] || (esRif(tipo) && d.length === 9 ? memoCategorias[limpiarDocumento(d.substring(0, 8))] || '' : '');
 }
 
@@ -3755,6 +3772,10 @@ function leerListadoBeneficiarios(datos) {
     const documento = completarRif(tipo, crudo);
     if (!tipo || !documento || !Number(documento) || nombre.length < 3) {
       omitidos.push({ fila, nombre: nombre || '(sin nombre)', documento: crudo, motivo: !tipo ? 'Sin tipo de documento' : (!Number(documento) ? 'Sin cédula/RIF' : 'Sin nombre') });
+      return;
+    }
+    if (tipo === 'FP' && estadoDocumento(tipo, documento) !== 'VÁLIDO') {
+      omitidos.push({ fila, nombre, documento: crudo, motivo: 'El RIF de una firma personal debe tener 9 dígitos' });
       return;
     }
     if (documento !== normal) rifCompletados++;
@@ -3984,6 +4005,7 @@ function pagosGuardar(datos, usuario) {
     }
     if (actual.origen !== 'MANUAL') delete cambios.monto;
     const fusion = Object.assign({}, actual, cambios);
+    validarRifFirmaPersonal(fusion.tipo_doc, fusion.documento);
     if (cambios.fecha && cambios.fecha !== actual.fecha) fusion.tasa_bcv = null;
     Object.assign(cambios, camposCalculadosPago(fusion));
     const ben = sincronizarBeneficiarioDesdePago(fusion, usuario.email);
@@ -3998,6 +4020,7 @@ function pagosCrear(datos, usuario) {
   if (datos.id) throw new ErrorApp('El alta de un pago no admite un registro existente.', 'VALIDACION');
   const soloAlta = !tienePermiso(usuario, 'pagos.editar');
   const entrada = normalizarEntradaPago(soloAlta ? { ...datos, cuenta: undefined } : datos, true);
+  validarRifFirmaPersonal(entrada.tipo_doc, entrada.documento);
   if (!entrada.fecha) throw new ErrorApp('Indique la fecha del pago.', 'VALIDACION');
   if (!(entrada.monto > 0)) throw new ErrorApp('Indique el monto pagado.', 'VALIDACION');
   return db.conBloqueo(() => {
@@ -4515,6 +4538,15 @@ function etiquetarExcepcion(excepcion, anterior, usuario) {
 
 /** Cálculo puro para el modo habitual y las excepciones de importe. */
 function calcularOrdenPago(entrada, retencionesConfig, ivaPctBase, montoPagado, umbralFN) {
+  if (entrada.monto_anticipo != null) {
+    const monto = importeManual(entrada.monto_anticipo);
+    if (!(monto > 0)) throw new ErrorApp('Indique un monto de anticipo mayor que cero.', 'VALIDACION');
+    const calculo = calcularImportesOP({ con_factura: false }, retencionesConfig, 0, montoPagado, umbralFN, null);
+    return Object.assign(calculo, {
+      monto_anticipo: monto, monto_empresa: monto, iva: 0, total_retenciones: 0,
+      diferencia: redondear2(calculo.monto_pagado - monto)
+    });
+  }
   const fondoManual = entrada.fondo_negro_manual;
   if (fondoManual != null && typeof fondoManual !== 'boolean') {
     throw new ErrorApp('La selección de Fondo Negro Primero no es válida.', 'VALIDACION');
@@ -4701,7 +4733,7 @@ function opSugerir(datos) {
 
 /** Motivo por el que la orden no puede emitirse con estos datos, o '' si está bien. */
 function problemaCuadreOP(calculo, montoActual) {
-  if (!calculo) return '';
+  if (!calculo || calculo.monto_anticipo != null) return '';
   const pagado = montoActual == null ? calculo.monto_pagado : redondear2(montoActual);
   const diferencia = calculo.monto_empresa == null ? calculo.diferencia : redondear2(pagado - calculo.monto_empresa);
   if ((calculo.tiene_factura || calculo.excepcion_manual) && Math.abs(diferencia) > toleranciaCuadreOP()) {
@@ -4812,14 +4844,15 @@ function opGuardar(datos, usuario) {
       const faltan = faltantesPago(pago);
       if (faltan.length) throw new ErrorApp(`Complete los datos del pago antes de generar la orden: ${faltan.join(', ')}.`, 'INCOMPLETO', faltan);
     }
-    const conFactura = datos.con_factura !== false;
+    const previo = pago.op_calculo || {};
+    const montoAnticipo = datos.monto_anticipo === undefined ? previo.monto_anticipo : datos.monto_anticipo;
+    const conFactura = montoAnticipo == null && datos.con_factura !== false;
     const retenciones = conFactura ? (Array.isArray(datos.retenciones) ? datos.retenciones : [])
       .filter((c) => cfg.retenciones.some((r) => r.codigo === c) && c !== CODIGO_FONDO_NEGRO) : [];
-    const previo = pago.op_calculo || {};
     const excepcionManual = datos.excepcion_manual === undefined ? previo.excepcion_manual : datos.excepcion_manual;
     const fondoManual = datos.fondo_negro_manual === undefined ? previo.fondo_negro_manual : datos.fondo_negro_manual;
     const calculo = calcularOrdenPago(Object.assign({}, datos, {
-      retenciones, con_factura: conFactura, excepcion_manual: excepcionManual,
+      retenciones, con_factura: conFactura, monto_anticipo: montoAnticipo, excepcion_manual: excepcionManual,
       fondo_negro_manual: excepcionManual === null ? null : fondoManual
     }), cfg.retenciones, cfg.iva_pct, pago.monto, umbralFondoNegro());
     if (calculo.excepcion_manual) calculo.excepcion_manual = etiquetarExcepcion(calculo.excepcion_manual, previo.excepcion_manual, usuario);
@@ -4999,6 +5032,7 @@ function construirOrden(datos, usuario, actual) {
   const beneficiario = normalizarNombre(datos.beneficiario).substring(0, 200);
   if (!beneficiario) throw new ErrorApp('Indique el proveedor o beneficiario.', 'VALIDACION');
   if (!tipoDoc || !documento) throw new ErrorApp('Indique el RIF o cédula del proveedor.', 'VALIDACION');
+  validarRifFirmaPersonal(tipoDoc, documento);
   const itemsEntrada = Array.isArray(datos.items) ? datos.items : [];
   if (itemsConContenido(itemsEntrada).length > MAX_ITEMS_ORDEN) {
     throw new ErrorApp(`Una orden admite máximo ${MAX_ITEMS_ORDEN} ítems. Para más, registre otra orden.`, 'VALIDACION');
@@ -5407,13 +5441,13 @@ function plantillaOrdenPago(d) {
   filas.push(fila([
     vacio(6),
     celda('Por Bs.', { c: 'cab-izq' }),
-    celda(e(formatoBsPlantilla(d.monto)), { cs: 3, c: 'cab', s: 'font-weight:bold;font-size:10.6pt' })
+    celda(e(formatoBsPlantilla(k.monto_anticipo ?? d.monto)), { cs: 3, c: 'cab', s: 'font-weight:bold;font-size:10.6pt' })
   ], 14));
 
   const seccion = (t, alto) => fila([celda(t, { cs: 10, c: 'sec' })], alto || 14);
   filas.push(seccion('INFORMACIÓN GENERAL'));
   filas.push(fila([celda('NOMBRE DE LA EMPRESA, BENEFICIARIO O<br>PROVEEDOR', { cs: 3, c: 'lbl' }), celda(e(d.beneficiario), { cs: 7, c: 'val-grande' })], 20));
-  filas.push(fila([celda('NÚMERO DE DOCUMENTO DE LA EMPRESA,<br>BENEFICIARIO O PROVEEDOR', { cs: 3, c: 'lbl' }), celda(e(`${d.tipo_doc || ''} ${d.documento || ''}`.trim()), { cs: 7, c: 'val-grande' })], 20.5));
+  filas.push(fila([celda('NÚMERO DE DOCUMENTO DE LA EMPRESA,<br>BENEFICIARIO O PROVEEDOR', { cs: 3, c: 'lbl' }), celda(e(`${d.tipo_doc === 'FP' ? 'RIF' : d.tipo_doc || ''} ${d.tipo_doc === 'FP' ? documentoConPuntos(d.documento, 'FP') : d.documento || ''}`.trim()), { cs: 7, c: 'val-grande' })], 20.5));
   filas.push(fila([celda('CONTRATO N°', { cs: 3, c: 'lbl' }), celda(e(d.contrato), { cs: 7, c: 'val' })], 13));
   filas.push(fila([celda('Nº ORDEN DE COMPRA / SERVICIO', { cs: 3, c: 'lbl' }), celda(e(d.orden_compra), { cs: 7, c: 'val' })], 14));
   filas.push(fila([celda('MONTO DE ORDEN DE COMPRA / SERVICIO', { cs: 3, c: 'lbl' }), celda(e(formatoBsPlantilla(d.orden_compra_monto)), { cs: 7, c: 'val' })], 14));
@@ -5428,10 +5462,11 @@ function plantillaOrdenPago(d) {
   filas.push(seccion('CUENTA A REALIZAR EL CRÉDITO'));
   filas.push(cuenta(d.credito));
 
-  filas.push(seccion('DESGLOSE DE FACTURA'));
-  filas.push(fila([celda('SUB-TOTAL', { cs: 4, c: 'lbl' }), celda(e(formatoBsPlantilla(k.base_imponible)), { cs: 6, c: 'val', s: 'font-size:6.6pt' })], 12));
-  filas.push(fila([celda(`I.V.A ${formatoNumeroVE(k.iva_pct, 0)}%`, { cs: 4, c: 'lbl' }), celda(e(formatoBsPlantilla(k.iva)), { cs: 6, c: 'val', s: 'font-size:6.6pt' })], 12));
-  filas.push(fila([celda('TOTAL BS.', { cs: 4, c: 'lbl' }), celda(e(formatoBsPlantilla(k.total_factura)), { cs: 6, c: 'val', s: 'font-size:6.6pt' })], 12));
+  const anticipo = k.monto_anticipo != null;
+  filas.push(seccion(anticipo ? 'DESGLOSE DEL ANTICIPO' : 'DESGLOSE DE FACTURA'));
+  filas.push(fila([celda(anticipo ? 'MONTO DEL ANTICIPO' : 'SUB-TOTAL', { cs: 4, c: 'lbl' }), celda(e(formatoBsPlantilla(anticipo ? k.monto_anticipo : k.base_imponible)), { cs: 6, c: 'val', s: 'font-size:6.6pt' })], 12));
+  filas.push(fila([celda(anticipo ? 'SIN IVA' : `I.V.A ${formatoNumeroVE(k.iva_pct, 0)}%`, { cs: 4, c: 'lbl' }), celda(e(formatoBsPlantilla(anticipo ? null : k.iva)), { cs: 6, c: 'val', s: 'font-size:6.6pt' })], 12));
+  filas.push(fila([celda('TOTAL BS.', { cs: 4, c: 'lbl' }), celda(e(formatoBsPlantilla(anticipo ? k.monto_anticipo : k.total_factura)), { cs: 6, c: 'val', s: 'font-size:6.6pt' })], 12));
 
   filas.push(seccion('RETENCIONES FISCALES'));
   filas.push.apply(filas, filasRetencionesOP(d, k));
@@ -5488,7 +5523,7 @@ function filasRetencionesOP(d, k) {
     0: [celda('DESGLOSE', { cs: 4, rs: 3, c: 'b', s: 'font-weight:bold;font-size:9.6pt;text-align:center' })],
     3: [celda('MONTO A PAGAR A LA EMPRESA', { cs: 2, rs: 2, c: 'lbl', s: 'font-size:6pt' }), celda(bs(k.monto_empresa), { cs: 2, rs: 2, c: 'val', s: 'font-size:7pt' })],
     5: [celda('MONTO RESTANTE DEL IVA (25%)', { cs: 2, rs: 2, c: 'lbl', s: 'font-size:6pt' }), celda(bs(k.restante_iva), { cs: 2, rs: 2, c: 'val', s: 'font-size:7pt' })],
-    7: [celda('TOTAL GENERAL A PAGAR', { cs: 2, rs: 2, c: 'lbl', s: 'font-size:6pt' }), celda(bs(k.monto_pagado || d.monto), { cs: 2, rs: 2, c: 'val', s: 'font-weight:bold;font-size:7pt' })],
+    7: [celda('TOTAL GENERAL A PAGAR', { cs: 2, rs: 2, c: 'lbl', s: 'font-size:6pt' }), celda(bs(k.monto_anticipo ?? (k.monto_pagado || d.monto)), { cs: 2, rs: 2, c: 'val', s: 'font-weight:bold;font-size:7pt' })],
     9: [celda('CATEGORÍA DEL PAGO', { cs: 4, rs: 2, c: 'lbl', s: 'font-size:6.6pt' })]
   };
   const salida = [];
@@ -5588,7 +5623,7 @@ function hojaOrdenCompra(d) {
   filas.push(seccion('INFORMACIÓN GENERAL', 9));
   const info = (lbl, val, alto, estilo) => fila([celda(lbl, { cs: 4, c: 'lbl' }), celda(val, { cs: 9, c: 'val', s: estilo || '' })], alto);
   filas.push(info('NOMBRE DE LA EMPRESA, BENEFICIARIO O PROVEEDOR', e(d.beneficiario), 13));
-  filas.push(info('R.I.F. DE LA EMPRESA Y/O PROVEEDOR | C.I. DEL<br>BENEFICIARIO', e(`${d.tipo_doc || ''} ${documentoConPuntos(d.documento, d.tipo_doc)}`.trim()), 14));
+  filas.push(info('R.I.F. DE LA EMPRESA Y/O PROVEEDOR | C.I. DEL<br>BENEFICIARIO', e(`${d.tipo_doc === 'FP' ? 'RIF' : d.tipo_doc || ''} ${documentoConPuntos(d.documento, d.tipo_doc)}`.trim()), 14));
   filas.push(info('NÚMERO DE PROCESO', e(d.numero_proceso), 13));
   filas.push(info('UNIDAD SOLICITANTE', e(d.unidad_solicitante), 13));
   filas.push(info('MONTO BS.', bs(d.total_final), 13, 'font-weight:bold;font-size:9.4pt'));

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes (Pago, Compra y Servicio)
-  Versión: 1.1.6-beta
+  Versión: 1.1.7-beta
   © 2026 Soluciones AFFINITY. Todos los derechos reservados.
 -->
 <html lang="es">
@@ -196,7 +196,7 @@ window.CONFIG = { API_URL: 'https://script.google.com/macros/s/AKfycbxigx2eZgRXu
 /**
  * Módulo: Núcleo de la interfaz (sesión, API, enrutador, componentes).
  * Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes
- * Versión: 1.1.6-beta
+ * Versión: 1.1.7-beta
  * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
  */
 'use strict';
@@ -214,7 +214,9 @@ const fmt = {
   fecha(iso) { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; },
   fechaHora(iso) { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : ''; },
   doc(tipo, doc) {
-    const d = String(doc || '').replace(/\D/g, '').replace(/^0+/, '');
+    const digitos = String(doc || '').replace(/\D/g, '');
+    if (tipo === 'FP') return digitos ? 'RIF ' + digitos.replace(/^(\d{8})(\d)$/, '$1-$2') : '';
+    const d = digitos.replace(/^0+/, '');
     if (!d) return '';
     if (['J', 'G', 'C'].includes(tipo) && d.length === 9) return `${tipo}-${d.slice(0, 8)}-${d.slice(8)}`;
     return `${tipo || ''}-${d.replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
@@ -252,6 +254,8 @@ function demorar(fn, ms = 350) { let t; return (...a) => { clearTimeout(t); t = 
 function idUnico() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.random().toString(16).slice(2); }
 
 /* ---------- Reglas de documentos (las mismas del servidor) ---------- */
+const TIPOS_DOCUMENTO = ['V', 'E', 'J', 'G', 'P', 'C'].map((tipo) => ({ valor: tipo, texto: tipo }))
+  .concat({ valor: 'FP', texto: 'Firma personal · RIF' });
 const reglas = {
   /** Dígito verificador del RIF (SENIAT, módulo 11). Null para C o datos no válidos. */
   digitoRif(tipo, cuerpo) {
@@ -266,6 +270,10 @@ const reglas = {
   documento(tipo, doc) {
     const t = String(tipo || '').toUpperCase();
     let d = String(doc || '').replace(/\D/g, '');
+    if (t === 'FP') {
+      const ok = /^\d{9}$/.test(d) && Number(d) > 0;
+      return { ok, texto: ok ? 'RIF de firma personal completo.' : 'El RIF de una firma personal debe tener 9 dígitos.' };
+    }
     if (['J', 'G', 'C'].includes(t)) { while (d.length > 9 && d[0] === '0') d = d.slice(1); } else d = d.replace(/^0+/, '');
     if (!d) return { ok: false, vacio: true, texto: 'Solo números.' };
     if (!t) return { ok: false, texto: 'Falta el tipo (V, E, J, G o P).' };
@@ -1151,6 +1159,10 @@ const Sesion = (() => {
 
 /* ---------- Aplicación ---------- */
 const NOVEDADES_ORDENES = new Map([
+  ['1.1.7-beta', [
+    'En Beneficiarios, elija Firma personal para registrar a un proveedor con su RIF de nueve dígitos.',
+    'En una Orden de Pago, elija Anticipo para indicar un importe sin IVA ni retenciones.'
+  ]],
   ['1.1.6-beta', [
     'Al elegir su contraseña, el formulario indica en tiempo real si tiene ocho caracteres como mínimo, una mayúscula y un símbolo, y si ambas entradas coinciden.',
     'Use el botón del ojo para mostrar u ocultar cada campo. El formulario avisa si detecta Bloq Mayús.'
@@ -1982,7 +1994,7 @@ const Pagos = (() => {
           <div class="sm:col-span-6"><label class="etiqueta" for="p-ben">Beneficiario o proveedor</label>
             <input id="p-ben" class="campo" value="${esc(p.beneficiario || '')}" placeholder="${detalle ? 'Escriba nombre o cédula/RIF para buscar en el registro' : 'Escriba el nombre para buscar'}" maxlength="200"></div>
           <div class="sm:col-span-1"><label class="etiqueta" for="p-tipo">Tipo</label>
-            <select id="p-tipo" class="campo">${ui.opciones(['V', 'E', 'J', 'G', 'P'], p.tipo_doc, '—')}</select></div>
+            <select id="p-tipo" class="campo">${ui.opciones(TIPOS_DOCUMENTO, p.tipo_doc, '—')}</select></div>
           <div class="sm:col-span-2"><label class="etiqueta" for="p-doc">Cédula / RIF</label>
             <input id="p-doc" class="campo" inputmode="numeric" value="${esc(p.documento || '')}"><p id="p-doc-ayuda" class="ayuda"></p></div>
           ${detalle ? `<div class="sm:col-span-3"><label class="etiqueta" for="p-cuenta">Cuenta bancaria del beneficiario</label>
@@ -2030,6 +2042,7 @@ const Pagos = (() => {
       });
     }
     $('#btn-guardar', el).addEventListener('click', async (ev) => {
+      if ($('#p-tipo', el).value === 'FP' && !revisarDoc()) { $('#p-doc', el).focus(); return; }
       if (!revisarCuenta()) { $('#p-cuenta', el).focus(); return; }
       const datosForm = {
         id, beneficiario: $('#p-ben', el).value, tipo_doc: $('#p-tipo', el).value, documento: $('#p-doc', el).value,
@@ -2083,6 +2096,7 @@ const Pagos = (() => {
       : p.op_retenciones || [];
     const inicial = Object.assign({
       con_factura: conFacturaInicial(p, cat),
+      monto_anticipo: p.op_calculo?.monto_anticipo ?? null,
       factura: p.op_factura || '', base_imponible: baseGuardada ? fmt.num(baseGuardada) : '',
       retenciones: retencionesGuardadas.filter((c) => c !== 'FONDO_NEGRO'), contrato: p.op_contrato || '', orden_compra_id: p.orden_compra_id || '',
       imputacion: p.op_imputacion || { fecha: '', lineas: [] },
@@ -2112,6 +2126,13 @@ const Pagos = (() => {
           <form id="form-op" class="lg:col-span-3 space-y-4" novalidate>
             <fieldset>
               <legend class="font-semibold mb-2">Factura</legend>
+              <label class="check mb-2"><input type="checkbox" id="op-anticipo" ${inicial.monto_anticipo != null ? 'checked' : ''}>
+                <span><strong>Anticipo</strong> · adelanto sin IVA ni retenciones</span></label>
+              <div id="op-bloque-anticipo" class="mb-3" ${inicial.monto_anticipo == null ? 'hidden' : ''}>
+                <label class="etiqueta" for="op-monto-anticipo">Monto del anticipo (Bs.)</label>
+                <input id="op-monto-anticipo" class="campo num" inputmode="decimal" value="${esc(inicial.texto_anticipo ?? fmt.num(inicial.monto_anticipo ?? p.monto))}">
+              </div>
+              <div id="op-tipo-factura">
               <label class="check mb-1"><input type="checkbox" id="op-confac" ${inicial.con_factura ? 'checked' : ''}>
                 <span><strong>Este pago tiene factura</strong> (empresa o firma personal)</span></label>
               <p class="suave text-xs mb-3">Desmarque para pagos a particulares, ayudas, subvenciones, dozavos, créditos adicionales o nómina: no llevan factura, IVA ni retenciones.</p>
@@ -2141,6 +2162,7 @@ const Pagos = (() => {
                 </div>
               </div>
               ${excepcion.html}
+              </div>
             </fieldset>
             <fieldset class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <legend class="font-semibold mb-2">Contrato y orden de compra/servicio</legend>
@@ -2165,7 +2187,11 @@ const Pagos = (() => {
         <button class="btn btn-prim" id="op-pdf">${ico('file-check')} Generar orden de pago</button>`
     });
     const el = m.el;
-    const conFactura = () => $('#op-confac', el).checked;
+    const anticipo = () => $('#op-anticipo', el).checked;
+    const conFactura = () => !anticipo() && $('#op-confac', el).checked;
+    const campoAnticipo = $('#op-monto-anticipo', el);
+    const montoAnticipoValido = (monto) => Math.round(monto * 100) > 0 && Number.isSafeInteger(Math.round(monto * 100));
+    const errorAnticipo = 'Indique un monto de anticipo válido y mayor que cero.';
     const seleccionOrden = $('#op-oc', el);
     api('oc.listar', { texto: p.documento || p.beneficiario || '', estado: 'ACTIVA', por_pagina: 100 }, { silencioso: true }).then(({ registros }) => {
       if (!el.isConnected) return;
@@ -2174,11 +2200,12 @@ const Pagos = (() => {
       seleccionOrden.innerHTML = opcionesOrden(disponibles, elegida);
     }).catch(() => { /* Se conserva la orden vinculada si falla la consulta. */ });
     const leer = () => ({
-      id, con_factura: conFactura(), estimada: conFactura() && $('#op-estimada', el).checked,
+      id, monto_anticipo: anticipo() ? fmt.aNumero(campoAnticipo.value) : null,
+      con_factura: conFactura(), estimada: conFactura() && $('#op-estimada', el).checked,
       factura: conFactura() ? $('#op-fac', el).value.trim() : '',
       base_imponible: conFactura() ? fmt.aNumero($('#op-base', el).value) : null,
       retenciones: conFactura() ? $$('#op-rets input[type=checkbox]:checked', el).map((c) => c.value) : [],
-      excepcion_manual: excepcion.leer(), fondo_negro_manual: conFactura() ? fondoManual : null,
+      excepcion_manual: anticipo() ? null : excepcion.leer(), fondo_negro_manual: conFactura() ? fondoManual : null,
       contrato: $('#op-con', el).value.trim(), orden_compra_id: $('#op-oc', el).value,
       imputacion: {
         fecha: $('#op-fimp', el).value,
@@ -2200,10 +2227,28 @@ const Pagos = (() => {
     };
     const pintar = () => {
       const factura = conFactura();
+      const esAnticipo = anticipo();
+      $('#op-tipo-factura', el).hidden = esAnticipo;
+      $('#op-bloque-anticipo', el).hidden = !esAnticipo;
       $('#op-bloque-factura', el).hidden = !factura;
       excepcion.filtrarCampos((campo) => factura || campo === 'monto_empresa');
       const d = leer();
-      borrador.guardar('op:' + id, Object.assign({}, d, { base_imponible: $('#op-base', el).value, retenciones: $$('#op-rets input[type=checkbox]:checked', el).map((c) => c.value) }));
+      borrador.guardar('op:' + id, Object.assign({}, d, { monto_anticipo: esAnticipo ? (d.monto_anticipo || 0) : null,
+        texto_anticipo: campoAnticipo.value, con_factura: $('#op-confac', el).checked,
+        base_imponible: $('#op-base', el).value, retenciones: $$('#op-rets input[type=checkbox]:checked', el).map((c) => c.value) }));
+      if (esAnticipo) {
+        const valido = montoAnticipoValido(d.monto_anticipo);
+        const diferencia = valido ? Math.round((p.monto - d.monto_anticipo) * 100) / 100 : 0;
+        const motivo = !valido ? errorAnticipo : faltan.length ? `Complete primero: ${faltan.join(', ')}.` : '';
+        $('#op-calculo', el).innerHTML = `<h3 class="font-semibold mb-2">Desglose del anticipo</h3>
+          <p>Monto pagado (banco): ${fmt.bs(p.monto)}</p>
+          <p>Monto del anticipo: ${valido ? fmt.bs(d.monto_anticipo) : '—'}</p>
+          <p class="suave text-sm mt-2">Sin IVA ni retenciones.${diferencia ? ` Diferencia con lo pagado: ${fmt.bs(diferencia)}.` : ''}</p>`;
+        $('#op-pdf', el).disabled = !!motivo;
+        $('#op-pdf', el).title = motivo || 'Genera el PDF y lo guarda en Drive';
+        $('#op-motivo', el).textContent = motivo;
+        return;
+      }
       const k = calcularOP(d, cat.retenciones, cat.iva_pct, p.monto, umbral);
       const auto = d.excepcion_manual ? calcularOP(Object.assign({}, d, { excepcion_manual: null, fondo_negro_manual: null }), cat.retenciones, cat.iva_pct, p.monto, umbral) : k;
       excepcion.referencias({ base_imponible: auto.base, iva: auto.iva, total_factura: auto.total, monto_empresa: auto.empresa ?? p.monto,
@@ -2263,12 +2308,15 @@ const Pagos = (() => {
     }));
     pintar();
     const guardar = async (ev, generar) => {
-      const error = excepcion.validar(!conFactura() || fondoManual === null);
+      const datos = leer();
+      const error = anticipo()
+        ? (montoAnticipoValido(datos.monto_anticipo) ? '' : errorAnticipo)
+        : excepcion.validar(!conFactura() || fondoManual === null);
       if (error) { ui.toast(error, 'aviso'); return; }
       const btn = ev.currentTarget;
       ui.ocupado(btn, true);
       try {
-        const r = await api('op.guardar', Object.assign(leer(), { generar_pdf: generar }), { escritura: true });
+        const r = await api('op.guardar', Object.assign(datos, { generar_pdf: generar }), { escritura: true });
         borrador.borrar('op:' + id);
         m.cerrar();
         if (recargar) recargar();
@@ -2622,6 +2670,7 @@ const Ordenes = (() => {
 
   function nucleoDocumento(tipo, documento) {
     let digitos = String(documento || '').replace(/\D/g, '');
+    if (tipo === 'FP') return digitos;
     if (['J', 'G', 'C'].includes(tipo)) {
       digitos = digitos.replace(/^0+(?=\d{9,}$)/, '');
       if (digitos.length === 9) digitos = digitos.slice(0, 8);
@@ -2942,7 +2991,7 @@ const Ordenes = (() => {
                 ${puedeCrearBeneficiario ? `<button type="button" class="btn btn-chico" id="oc-nuevo-beneficiario">${ico('user-plus')} Nuevo beneficiario</button>` : ''}</div>
               <input id="oc-ben" class="campo" maxlength="200" value="${esc(d.beneficiario || '')}" placeholder="${detalle ? 'Escriba nombre o cédula/RIF para buscar…' : 'Escriba el nombre para buscar…'}"><p id="oc-ben-estado" class="ayuda" aria-live="polite"></p>
             </div>
-            <div><label class="etiqueta" for="oc-tipodoc">Tipo</label><select id="oc-tipodoc" class="campo">${ui.opciones(['J', 'G', 'V', 'E', 'P'], d.tipo_doc, '—')}</select></div>
+            <div><label class="etiqueta" for="oc-tipodoc">Tipo</label><select id="oc-tipodoc" class="campo">${ui.opciones(TIPOS_DOCUMENTO, d.tipo_doc, '—')}</select></div>
             <div><label class="etiqueta" for="oc-doc">R.I.F. / C.I.</label><input id="oc-doc" class="campo" inputmode="numeric" value="${esc(d.documento || '')}"><p id="oc-doc-ayuda" class="ayuda"></p></div>
             <div><label class="etiqueta" for="oc-tpago">Tipo de pago</label><input id="oc-tpago" class="campo" list="lista-tpago" value="${esc(d.tipo_pago)}"><datalist id="lista-tpago"><option value="TRANSFERENCIA"><option value="CHEQUE"><option value="EFECTIVO"></datalist></div>
             <div><label class="etiqueta" for="oc-cond">Condición</label><input id="oc-cond" class="campo" list="lista-cond" value="${esc(d.condicion)}"><datalist id="lista-cond"><option value="DE CONTADO"><option value="CRÉDITO"><option value="ANTICIPO"></datalist></div>
@@ -3183,6 +3232,7 @@ const Ordenes = (() => {
       $('h2', m.el).textContent = `Nueva ${nombreTipo(r.value).toLowerCase()} (registro manual)`;
     }));
     $('#oc-prev', el)?.addEventListener('click', async (ev) => {
+      if (campoTipo.value === 'FP' && !revisarDoc()) { campoDocumento.focus(); return; }
       const error = excepcion.validar();
       if (error) { ui.toast(error, 'aviso'); return; }
       const btn = ev.currentTarget;
@@ -3196,6 +3246,7 @@ const Ordenes = (() => {
       } catch (e) { ui.error(e); } finally { ui.ocupado(btn, false); }
     });
     const guardar = async (ev, generar) => {
+      if (campoTipo.value === 'FP' && !revisarDoc()) { campoDocumento.focus(); return; }
       const error = excepcion.validar();
       if (error) { ui.toast(error, 'aviso'); return; }
       const btn = ev.currentTarget;
@@ -3427,7 +3478,7 @@ const Beneficiarios = (() => {
       titulo: b.id ? 'Editar beneficiario' : 'Nuevo beneficiario',
       cuerpo: `${reutilizarExistente ? '<p class="suave text-sm mb-3">El beneficiario se guarda al pulsar Guardar, aunque la orden siga sin guardar.</p>' : ''}
       <form class="grid grid-cols-1 sm:grid-cols-4 gap-3" novalidate>
-        <div><label class="etiqueta" for="b-tipo">Tipo</label><select id="b-tipo" class="campo">${ui.opciones(['V', 'E', 'J', 'G', 'P'], b.tipo_doc, '—')}</select></div>
+        <div><label class="etiqueta" for="b-tipo">Tipo</label><select id="b-tipo" class="campo">${ui.opciones(TIPOS_DOCUMENTO, b.tipo_doc, '—')}</select></div>
         <div class="sm:col-span-3"><label class="etiqueta" for="b-doc">Cédula / RIF (solo números)</label><input id="b-doc" class="campo" inputmode="numeric" value="${esc(b.documento || '')}"><p class="ayuda" id="b-doc-ayuda"></p></div>
         <div class="sm:col-span-4"><label class="etiqueta" for="b-nom">Nombre o razón social</label><input id="b-nom" class="campo" maxlength="200" value="${esc(b.nombre || '')}"></div>
         ${detalle ? `<div class="sm:col-span-4"><label class="etiqueta" for="b-cta">Cuenta bancaria</label><input id="b-cta" class="campo" inputmode="numeric" value="${esc(b.cuenta || '')}"><p class="ayuda" id="b-cta-ayuda"></p></div>
@@ -3443,10 +3494,12 @@ const Beneficiarios = (() => {
     const cuentaOk = detalle ? ui.validarCuenta($('#b-cta', el), $('#b-cta-ayuda', el)) : () => true;
     const docOk = ui.validarDocumento($('#b-tipo', el), $('#b-doc', el), $('#b-doc-ayuda', el));
     $('#b-guardar', el).addEventListener('click', async (ev) => {
+      const documentoValido = docOk();
+      if ($('#b-tipo', el).value === 'FP' && !documentoValido) { $('#b-doc', el).focus(); return; }
       const btn = ev.currentTarget;
       ui.ocupado(btn, true);
       try {
-        if (!docOk() || !cuentaOk()) {
+        if (!documentoValido || !cuentaOk()) {
           const seguir = await ui.confirmar({
             titulo: 'Datos con errores',
             mensaje: detalle ? 'La cédula/RIF o la cuenta no cumplen las reglas. El registro quedará marcado para revisión.' : 'La cédula o RIF no cumple las reglas. El registro quedará marcado para revisión.',

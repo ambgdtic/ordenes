@@ -1257,7 +1257,7 @@ function autorizarCorreo() {
 
 const APP = {
   nombre: 'ERP Guanipa · Órdenes',
-  version: '1.1.8-beta',
+  version: '1.1.9-beta',
   zona: 'America/Caracas',
   nombreLibro: 'ERP Guanipa - Base de Datos',
   nombreCarpetaRaiz: 'ERP Guanipa - Documentos'
@@ -4569,8 +4569,7 @@ function calcularOrdenPago(entrada, retencionesConfig, ivaPctBase, montoPagado, 
   const original = entrada.excepcion_manual;
   const retencionesManuales = original && original.retenciones;
   const campos = entrada.con_factura === false ? ['monto_empresa'] : ['base_imponible', 'iva', 'total_factura', 'monto_empresa'];
-  const conAnticipos = Array.isArray(entrada.anticipo_ids) && entrada.anticipo_ids.length > 0;
-  const excepcion = excepcionDeMontos(original, campos, conAnticipos || fondoManual != null || retencionesManuales != null);
+  const excepcion = excepcionDeMontos(original, campos, fondoManual != null || retencionesManuales != null);
   if (excepcion && retencionesManuales != null) {
     if (!retencionesManuales || typeof retencionesManuales !== 'object' || Array.isArray(retencionesManuales) || entrada.con_factura === false) {
       throw new ErrorApp('Indique retenciones manuales válidas para una orden con factura.', 'VALIDACION');
@@ -4585,7 +4584,7 @@ function calcularOrdenPago(entrada, retencionesConfig, ivaPctBase, montoPagado, 
     });
     if (codigos.length) excepcion.retenciones = retenciones;
   }
-  if (excepcion && !conAnticipos && fondoManual == null && Object.keys(excepcion).length === 1) {
+  if (excepcion && fondoManual == null && Object.keys(excepcion).length === 1) {
     throw new ErrorApp('Indique por lo menos un importe manual.', 'VALIDACION');
   }
   if (fondoManual != null && entrada.con_factura === false) {
@@ -4875,17 +4874,18 @@ function opGuardar(datos, usuario) {
     const conFactura = montoAnticipo == null && datos.con_factura !== false;
     const retenciones = conFactura ? (Array.isArray(datos.retenciones) ? datos.retenciones : [])
       .filter((c) => cfg.retenciones.some((r) => r.codigo === c) && c !== CODIGO_FONDO_NEGRO) : [];
-    const excepcionManual = datos.excepcion_manual === undefined ? previo.excepcion_manual : datos.excepcion_manual;
+    const excepcionAnterior = previo.excepcion_manual;
+    const eraSoloVinculo = anticiposGuardadosOP(pago).length && excepcionAnterior &&
+      !['base_imponible', 'iva', 'total_factura', 'monto_empresa', 'fondo_negro_manual'].some((campo) => excepcionAnterior[campo] != null) &&
+      !Object.keys(excepcionAnterior.retenciones || {}).length;
+    const excepcionManual = datos.excepcion_manual === undefined
+      ? (eraSoloVinculo ? null : excepcionAnterior) : datos.excepcion_manual;
     const fondoManual = datos.fondo_negro_manual === undefined ? previo.fondo_negro_manual : datos.fondo_negro_manual;
     const calculo = calcularOrdenPago(Object.assign({}, datos, {
       retenciones, con_factura: conFactura, monto_anticipo: montoAnticipo, excepcion_manual: excepcionManual,
-      anticipo_ids: anticipos.map((anticipo) => anticipo.id),
       fondo_negro_manual: excepcionManual === null ? null : fondoManual
     }), cfg.retenciones, cfg.iva_pct, pago.monto, umbralFondoNegro());
     descontarAnticiposOP(calculo, anticipos, pago.monto);
-    if (anticipos.length && !calculo.excepcion_manual) {
-      throw new ErrorApp('Active Excepción manual e indique el motivo para aplicar anticipos.', 'VALIDACION');
-    }
     if (calculo.excepcion_manual) calculo.excepcion_manual = etiquetarExcepcion(calculo.excepcion_manual, previo.excepcion_manual, usuario);
     if (conFactura && !calculo.tiene_factura && (datos.generar_pdf || pago.op_generada === true)) {
       throw new ErrorApp('Indique la base imponible de la factura, o desmarque "Tiene factura" si el pago no lleva factura.', 'VALIDACION');

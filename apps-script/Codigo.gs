@@ -1257,7 +1257,7 @@ function autorizarCorreo() {
 
 const APP = {
   nombre: 'ERP Guanipa · Órdenes',
-  version: '1.1.7-beta',
+  version: '1.1.8-beta',
   zona: 'America/Caracas',
   nombreLibro: 'ERP Guanipa - Base de Datos',
   nombreCarpetaRaiz: 'ERP Guanipa - Documentos'
@@ -2750,6 +2750,7 @@ function rutasApi() {
 
     'op.calcular': { fn: opCalcular, permiso: 'detalle.ver' },
     'op.sugerir': { fn: opSugerir, permiso: 'detalle.ver' },
+    'op.anticipos': { fn: opAnticipos, permiso: 'op.generar' },
     'op.guardar': { fn: opGuardar, permiso: 'op.generar', escritura: true },
     'op.vista': { fn: opVista, permiso: 'op.imprimir', cache: true },
     'op.pdf': { fn: opPdf, permiso: 'op.generar', escritura: true },
@@ -3881,7 +3882,8 @@ function resumenPago(p) {
     estado: p.estado, estado_datos: p.estado_datos, origen: p.origen, op_generada: p.op_generada === true,
     op_pdf_url: p.op_pdf_url, orden_compra_id: p.orden_compra_id,
     op_borrador: esBorradorOP(p), op_descuadre: descuadreOP(p),
-    excepcion_manual: Boolean(p.op_calculo && p.op_calculo.excepcion_manual)
+    excepcion_manual: Boolean(p.op_calculo && p.op_calculo.excepcion_manual),
+    anticipo: p.op_calculo?.monto_anticipo > 0
   };
 }
 
@@ -3995,6 +3997,7 @@ function normalizarEntradaPago(datos, esAdmin) {
 function pagosGuardar(datos, usuario) {
   const puedeCorregir = tienePermiso(usuario, 'pagos.corregir');
   return db.conBloqueo(() => {
+    db.olvidar('Pagos');
     const actual = db.porId('Pagos', datos.id);
     if (!actual) throw new ErrorApp('No se encontró el pago.', 'NO_ENCONTRADO');
     if (actual.estado === ESTADO_ANULADA) throw new ErrorApp('El pago está anulado. Reactívelo antes de editarlo.', 'ESTADO');
@@ -4006,6 +4009,12 @@ function pagosGuardar(datos, usuario) {
     if (actual.origen !== 'MANUAL') delete cambios.monto;
     const fusion = Object.assign({}, actual, cambios);
     validarRifFirmaPersonal(fusion.tipo_doc, fusion.documento);
+    const cambioIdentidad = fusion.beneficiario !== actual.beneficiario || fusion.tipo_doc !== actual.tipo_doc ||
+      fusion.documento !== actual.documento;
+    if (cambioIdentidad && (anticiposGuardadosOP(actual).length ||
+        buscarFinalDeAnticipoOP(actual.id, db.leer('Pagos'), false))) {
+      throw new ErrorApp('Desvincule los anticipos antes de cambiar el beneficiario de la OP.', 'ESTADO');
+    }
     if (cambios.fecha && cambios.fecha !== actual.fecha) fusion.tasa_bcv = null;
     Object.assign(cambios, camposCalculadosPago(fusion));
     const ben = sincronizarBeneficiarioDesdePago(fusion, usuario.email);
@@ -4046,9 +4055,13 @@ function pagosAnular(datos, usuario) {
   const motivo = textoSeguro(datos.motivo, 500);
   if (motivo.length < 5) throw new ErrorApp('Indique el motivo de la anulación (mínimo 5 caracteres).', 'VALIDACION');
   return db.conBloqueo(() => {
+    db.olvidar('Pagos');
     const p = db.porId('Pagos', datos.id);
     if (!p) throw new ErrorApp('No se encontró el pago.', 'NO_ENCONTRADO');
     if (p.estado === ESTADO_ANULADA) throw new ErrorApp('La orden ya estaba anulada.', 'ESTADO');
+    if (p.op_calculo?.monto_anticipo != null && buscarFinalDeAnticipoOP(p.id, db.leer('Pagos'), true)) {
+      throw new ErrorApp('El anticipo se usó en una OP final emitida.', 'ESTADO');
+    }
     const r = db.actualizar('Pagos', p.id, {
       estado: ESTADO_ANULADA, motivo_anulacion: motivo, anulado_por: usuario.email, anulado_en: ahoraISO()
     }, usuario.email);
@@ -4061,9 +4074,11 @@ function pagosReactivar(datos, usuario) {
   const motivo = textoSeguro(datos.motivo, 500);
   if (motivo.length < 5) throw new ErrorApp('Indique el motivo de la reactivación.', 'VALIDACION');
   return db.conBloqueo(() => {
+    db.olvidar('Pagos');
     const p = db.porId('Pagos', datos.id);
     if (!p) throw new ErrorApp('No se encontró el pago.', 'NO_ENCONTRADO');
     if (p.estado !== ESTADO_ANULADA) throw new ErrorApp('La orden no está anulada.', 'ESTADO');
+    verificarAnticiposGuardadosOP(p);
     const anterior = { motivo: p.motivo_anulacion, por: p.anulado_por, en: p.anulado_en };
     const r = db.actualizar('Pagos', p.id, { estado: ESTADO_ACTIVA, motivo_anulacion: '', anulado_por: '', anulado_en: '' }, usuario.email);
     auditar(usuario, 'PAGOS', 'REACTIVAR', p.id, { numero: p.numero, motivo, anulacion_previa: anterior });
@@ -4554,7 +4569,8 @@ function calcularOrdenPago(entrada, retencionesConfig, ivaPctBase, montoPagado, 
   const original = entrada.excepcion_manual;
   const retencionesManuales = original && original.retenciones;
   const campos = entrada.con_factura === false ? ['monto_empresa'] : ['base_imponible', 'iva', 'total_factura', 'monto_empresa'];
-  const excepcion = excepcionDeMontos(original, campos, fondoManual != null || retencionesManuales != null);
+  const conAnticipos = Array.isArray(entrada.anticipo_ids) && entrada.anticipo_ids.length > 0;
+  const excepcion = excepcionDeMontos(original, campos, conAnticipos || fondoManual != null || retencionesManuales != null);
   if (excepcion && retencionesManuales != null) {
     if (!retencionesManuales || typeof retencionesManuales !== 'object' || Array.isArray(retencionesManuales) || entrada.con_factura === false) {
       throw new ErrorApp('Indique retenciones manuales válidas para una orden con factura.', 'VALIDACION');
@@ -4569,7 +4585,7 @@ function calcularOrdenPago(entrada, retencionesConfig, ivaPctBase, montoPagado, 
     });
     if (codigos.length) excepcion.retenciones = retenciones;
   }
-  if (excepcion && fondoManual == null && Object.keys(excepcion).length === 1) {
+  if (excepcion && !conAnticipos && fondoManual == null && Object.keys(excepcion).length === 1) {
     throw new ErrorApp('Indique por lo menos un importe manual.', 'VALIDACION');
   }
   if (fondoManual != null && entrada.con_factura === false) {
@@ -4736,7 +4752,7 @@ function problemaCuadreOP(calculo, montoActual) {
   if (!calculo || calculo.monto_anticipo != null) return '';
   const pagado = montoActual == null ? calculo.monto_pagado : redondear2(montoActual);
   const diferencia = calculo.monto_empresa == null ? calculo.diferencia : redondear2(pagado - calculo.monto_empresa);
-  if ((calculo.tiene_factura || calculo.excepcion_manual) && Math.abs(diferencia) > toleranciaCuadreOP()) {
+  if ((calculo.tiene_factura || calculo.excepcion_manual || calculo.total_anticipos > 0) && Math.abs(diferencia) > toleranciaCuadreOP()) {
     return `El neto calculado (${formatoBs(calculo.monto_empresa)}) no coincide con lo pagado (${formatoBs(pagado)}): ` +
       `diferencia de ${formatoBs(diferencia)} Revise los importes de la orden.`;
   }
@@ -4798,6 +4814,7 @@ function nombreArchivoSeguro(texto) {
 }
 
 function generarPdfOP(pago, usuario) {
+  verificarAnticiposGuardadosOP(pago);
   const faltan = faltantesPago(pago);
   if (faltan.length) throw new ErrorApp(`Complete los datos del pago antes de generar la orden: ${faltan.join(', ')}.`, 'INCOMPLETO', faltan);
   if (pago.estado === ESTADO_ANULADA) throw new ErrorApp('La orden está anulada; no se puede generar el PDF.', 'ESTADO');
@@ -4823,12 +4840,16 @@ function generarPdfOP(pago, usuario) {
 function opCalcular(datos) {
   const cfg = config.todo();
   const pago = datos.id ? db.porId('Pagos', datos.id) : null;
-  return calcularOrdenPago(datos, cfg.retenciones, cfg.iva_pct, pago ? pago.monto : aNumero(datos.monto_pagado), umbralFondoNegro());
+  const calculo = calcularOrdenPago(datos, cfg.retenciones, cfg.iva_pct, pago ? pago.monto : aNumero(datos.monto_pagado), umbralFondoNegro());
+  if (datos.anticipo_ids === undefined) return calculo;
+  if (!pago) throw new ErrorApp('Seleccione primero el pago final.', 'VALIDACION');
+  return descontarAnticiposOP(calculo, resolverAnticiposOP(pago, datos), pago.monto);
 }
 
 function opGuardar(datos, usuario) {
   const cfg = config.todo();
   return db.conBloqueo(() => {
+    db.olvidar('Pagos');
     const pago = db.porId('Pagos', datos.id);
     if (!pago) throw new ErrorApp('No se encontró el pago.', 'NO_ENCONTRADO');
     if (pago.estado === ESTADO_ANULADA) throw new ErrorApp('La orden está anulada.', 'ESTADO');
@@ -4846,6 +4867,11 @@ function opGuardar(datos, usuario) {
     }
     const previo = pago.op_calculo || {};
     const montoAnticipo = datos.monto_anticipo === undefined ? previo.monto_anticipo : datos.monto_anticipo;
+    const anticipos = resolverAnticiposOP(pago, datos);
+    if (montoAnticipo !== previo.monto_anticipo && previo.monto_anticipo != null &&
+        buscarFinalDeAnticipoOP(pago.id, db.leer('Pagos'), true)) {
+      throw new ErrorApp('El importe del anticipo está aplicado en una OP final emitida.', 'ESTADO');
+    }
     const conFactura = montoAnticipo == null && datos.con_factura !== false;
     const retenciones = conFactura ? (Array.isArray(datos.retenciones) ? datos.retenciones : [])
       .filter((c) => cfg.retenciones.some((r) => r.codigo === c) && c !== CODIGO_FONDO_NEGRO) : [];
@@ -4853,8 +4879,13 @@ function opGuardar(datos, usuario) {
     const fondoManual = datos.fondo_negro_manual === undefined ? previo.fondo_negro_manual : datos.fondo_negro_manual;
     const calculo = calcularOrdenPago(Object.assign({}, datos, {
       retenciones, con_factura: conFactura, monto_anticipo: montoAnticipo, excepcion_manual: excepcionManual,
+      anticipo_ids: anticipos.map((anticipo) => anticipo.id),
       fondo_negro_manual: excepcionManual === null ? null : fondoManual
     }), cfg.retenciones, cfg.iva_pct, pago.monto, umbralFondoNegro());
+    descontarAnticiposOP(calculo, anticipos, pago.monto);
+    if (anticipos.length && !calculo.excepcion_manual) {
+      throw new ErrorApp('Active Excepción manual e indique el motivo para aplicar anticipos.', 'VALIDACION');
+    }
     if (calculo.excepcion_manual) calculo.excepcion_manual = etiquetarExcepcion(calculo.excepcion_manual, previo.excepcion_manual, usuario);
     if (conFactura && !calculo.tiene_factura && (datos.generar_pdf || pago.op_generada === true)) {
       throw new ErrorApp('Indique la base imponible de la factura, o desmarque "Tiene factura" si el pago no lleva factura.', 'VALIDACION');
@@ -4886,11 +4917,16 @@ function opGuardar(datos, usuario) {
 function opVista(datos) {
   const pago = db.porId('Pagos', datos.id);
   if (!pago) throw new ErrorApp('No se encontró el pago.', 'NO_ENCONTRADO');
+  let avisoAnticipos = '';
+  try { verificarAnticiposGuardadosOP(pago); } catch (error) {
+    if (!(error instanceof ErrorApp)) throw error;
+    avisoAnticipos = error.message;
+  }
   return {
     html: plantillaOrdenPago(datosPlantillaOP(pago)),
     titulo: `Orden de Pago N° ${pago.numero}`,
     faltan: faltantesPago(pago),
-    descuadre: problemaCuadreOP(pago.op_calculo, pago.monto),
+    descuadre: avisoAnticipos || problemaCuadreOP(pago.op_calculo, pago.monto),
     pdf_url: pago.op_pdf_url || ''
   };
 }
@@ -5447,7 +5483,7 @@ function plantillaOrdenPago(d) {
   const seccion = (t, alto) => fila([celda(t, { cs: 10, c: 'sec' })], alto || 14);
   filas.push(seccion('INFORMACIÓN GENERAL'));
   filas.push(fila([celda('NOMBRE DE LA EMPRESA, BENEFICIARIO O<br>PROVEEDOR', { cs: 3, c: 'lbl' }), celda(e(d.beneficiario), { cs: 7, c: 'val-grande' })], 20));
-  filas.push(fila([celda('NÚMERO DE DOCUMENTO DE LA EMPRESA,<br>BENEFICIARIO O PROVEEDOR', { cs: 3, c: 'lbl' }), celda(e(`${d.tipo_doc === 'FP' ? 'RIF' : d.tipo_doc || ''} ${d.tipo_doc === 'FP' ? documentoConPuntos(d.documento, 'FP') : d.documento || ''}`.trim()), { cs: 7, c: 'val-grande' })], 20.5));
+  filas.push(fila([celda('NÚMERO DE DOCUMENTO DE LA EMPRESA,<br>BENEFICIARIO O PROVEEDOR', { cs: 3, c: 'lbl' }), celda(e(`${d.tipo_doc === 'FP' ? 'V' : d.tipo_doc || ''} ${d.tipo_doc === 'FP' ? documentoConPuntos(d.documento, 'FP') : d.documento || ''}`.trim()), { cs: 7, c: 'val-grande' })], 20.5));
   filas.push(fila([celda('CONTRATO N°', { cs: 3, c: 'lbl' }), celda(e(d.contrato), { cs: 7, c: 'val' })], 13));
   filas.push(fila([celda('Nº ORDEN DE COMPRA / SERVICIO', { cs: 3, c: 'lbl' }), celda(e(d.orden_compra), { cs: 7, c: 'val' })], 14));
   filas.push(fila([celda('MONTO DE ORDEN DE COMPRA / SERVICIO', { cs: 3, c: 'lbl' }), celda(e(formatoBsPlantilla(d.orden_compra_monto)), { cs: 7, c: 'val' })], 14));
@@ -5527,7 +5563,7 @@ function filasRetencionesOP(d, k) {
     9: [celda('CATEGORÍA DEL PAGO', { cs: 4, rs: 2, c: 'lbl', s: 'font-size:6.6pt' })]
   };
   const salida = [];
-  salida.push(fila([celda(e(titulo.nombre), { cs: 3, c: 'lbl-izq' }), celda('', { cs: 3, c: 'b' })].concat(der[0]), 9, 'ret'));
+  salida.push(fila([celda(e(titulo.nombre), { cs: 3, c: 'lbl-izq' }), celda(bs(k.monto_anticipo ?? k.total_anticipos ?? null), { cs: 3, c: 'b c' })].concat(der[0]), 9, 'ret'));
   salida.push(fila([celda('', { cs: 3, c: 'b' }), celda('Porcentaje', { c: 'b c' }), celda('Valor a procesar', { c: 'b c' }), celda('Valor de retención', { c: 'b c' })], 9, 'ret'));
   normales.forEach((r, i) => {
     const indice = i + 2;
@@ -5535,7 +5571,7 @@ function filasRetencionesOP(d, k) {
   });
   salida.push(fila([
     celda('TOTAL RETENCIONES FISCALES', { cs: 5, c: 'lbl-izq', s: 'font-weight:bold;font-size:6pt' }),
-    celda(bs(k.total_retenciones), { c: 'b c' }),
+    celda(bs(k.total_deducciones ?? k.total_retenciones), { c: 'b c' }),
     celda(e(d.categoria), { cs: 4, c: 'b c' })
   ], 12.5, 'ret'));
   return salida;
@@ -6838,6 +6874,7 @@ function emitirLoteOrdenes(datos, usuario, esPago) {
 
 function imprimirOrdenLote(orden, usuario, esPago) {
   if (esPago) {
+    verificarAnticiposGuardadosOP(orden);
     const problema = problemaCuadreOP(orden.op_calculo, orden.monto);
     if (problema) throw new ErrorApp(problema, 'DESCUADRE');
     if (!orden.op_generada) {
@@ -6929,4 +6966,106 @@ function ordenesExportar(datos) {
       : [orden.total_final, orden.monto_divisa, orden.unidad_solicitante, orden.concepto, orden.creado_en])]);
   const csv = [encabezados, ...registros].map((fila) => fila.map(celdaExportacionOrdenes).join(';')).join('\r\n');
   return { nombre: `Ordenes-${tipo}-${hoyISO()}.csv`, csv: '\ufeff' + csv };
+}
+
+
+/* ===================== 27_Anticipos.gs ===================== */
+/**
+ * Vínculos de anticipos por proveedor. El borrador final reserva cada anticipo.
+ * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
+ */
+
+function anticiposGuardadosOP(pago) {
+  return pago.op_calculo?.anticipos_aplicados || [];
+}
+
+function mismoProveedorOP(a, b) {
+  if (a.beneficiario_id && b.beneficiario_id) return a.beneficiario_id === b.beneficiario_id;
+  return Boolean(a.tipo_doc && a.documento && b.tipo_doc && b.documento &&
+    normalizarTipoDoc(a.tipo_doc) === normalizarTipoDoc(b.tipo_doc) &&
+    normalizarDocumento(a.tipo_doc, a.documento) === normalizarDocumento(b.tipo_doc, b.documento));
+}
+
+function buscarFinalDeAnticipoOP(id, pagos, soloEmitidas) {
+  return pagos.find((pago) => (pago.op_generada === true || (!soloEmitidas && pago.estado !== ESTADO_ANULADA)) &&
+    anticiposGuardadosOP(pago).some((anticipo) => anticipo.id === id));
+}
+
+function anticiposDisponiblesOP(pago, pagos) {
+  const reservados = new Set(pagos.filter((final) => final.id !== pago.id &&
+    (final.estado !== ESTADO_ANULADA || final.op_generada === true))
+    .flatMap((final) => anticiposGuardadosOP(final).map((anticipo) => anticipo.id)));
+  return pagos.filter((origen) => origen.id !== pago.id && origen.estado !== ESTADO_ANULADA &&
+    origen.op_calculo?.monto_anticipo > 0 && mismoProveedorOP(pago, origen) && !reservados.has(origen.id))
+    .map((origen) => ({
+      id: origen.id, numero: origen.numero, fecha: origen.fecha,
+      monto: redondear2(origen.op_calculo.monto_anticipo), emitida: origen.op_generada === true
+    }));
+}
+
+function opAnticipos(datos) {
+  const pagos = db.leer('Pagos');
+  const pago = pagos.find((fila) => fila.id === datos.id);
+  if (!pago) throw new ErrorApp('No se encontró la OP final.', 'NO_ENCONTRADO');
+  if (pago.estado === ESTADO_ANULADA) return { anticipos: [] };
+  const anticipos = anticiposDisponiblesOP(pago, pagos);
+  anticipos.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || b.numero - a.numero);
+  return { anticipos };
+}
+
+function resolverAnticiposOP(pago, datos) {
+  const guardados = anticiposGuardadosOP(pago);
+  const ids = datos.anticipo_ids === undefined ? guardados.map((a) => a.id) : datos.anticipo_ids;
+  if (!Array.isArray(ids) || ids.length > 100 || ids.some((id) => typeof id !== 'string' || !id || id.length > 100) ||
+      new Set(ids).size !== ids.length) {
+    throw new ErrorApp('Seleccione anticipos distintos y válidos.', 'VALIDACION');
+  }
+  if (pago.op_generada === true && guardados.length &&
+      (ids.length !== guardados.length || guardados.some((a) => !ids.includes(a.id)))) {
+    throw new ErrorApp('Los anticipos de una OP final emitida se conservan para mantener su historial.', 'ESTADO');
+  }
+  if (!ids.length) return [];
+  const disponibles = new Map(anticiposDisponiblesOP(pago, db.leer('Pagos')).map((a) => [a.id, a]));
+  const revisados = datos.anticipos_revision;
+  if (revisados !== undefined && (!Array.isArray(revisados) || revisados.length !== ids.length ||
+      revisados.some((a) => !a || !ids.includes(a.id) || typeof a.monto !== 'number' || !Number.isFinite(a.monto)) ||
+      new Set(revisados.map((a) => a.id)).size !== ids.length)) {
+    throw new ErrorApp('Revise los importes de los anticipos seleccionados.', 'VALIDACION');
+  }
+  const referencias = new Map((revisados || guardados).map((a) => [a.id, a.monto]));
+  return ids.map((id) => {
+    const actual = disponibles.get(id);
+    if (!actual) {
+      throw new ErrorApp('Un anticipo seleccionado ya no está disponible para esta OP. Revise los vínculos.', 'ESTADO');
+    }
+    if (referencias.has(id) && referencias.get(id) !== actual.monto) {
+      throw new ErrorApp(`El anticipo OP ${actual.numero} cambió de importe. Revíselo antes de continuar.`, 'ESTADO');
+    }
+    return actual;
+  });
+}
+
+function verificarAnticiposGuardadosOP(pago) {
+  if (anticiposGuardadosOP(pago).length) resolverAnticiposOP(pago, {});
+}
+
+function descontarAnticiposOP(calculo, anticipos, montoPagado) {
+  if (!anticipos.length) return calculo;
+  if (calculo.monto_anticipo != null || !calculo.tiene_factura || calculo.monto_empresa == null) {
+    throw new ErrorApp('Indique primero el neto antes de anticipos en la OP final.', 'VALIDACION');
+  }
+  const centimos = anticipos.reduce((suma, a) => suma + Math.round(a.monto * 100), 0);
+  const antes = Math.round(calculo.monto_empresa * 100);
+  if (!Number.isSafeInteger(centimos) || !Number.isSafeInteger(antes) || antes < centimos) {
+    throw new ErrorApp('La suma de anticipos no puede exceder el neto antes de anticipos.', 'VALIDACION');
+  }
+  const saldo = (antes - centimos) / 100;
+  return Object.assign(calculo, {
+    anticipos_aplicados: anticipos,
+    monto_antes_anticipos: calculo.monto_empresa,
+    total_anticipos: centimos / 100,
+    total_deducciones: redondear2((calculo.total_retenciones || 0) + centimos / 100),
+    monto_empresa: saldo,
+    diferencia: redondear2(montoPagado - saldo)
+  });
 }

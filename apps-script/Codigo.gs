@@ -1257,7 +1257,7 @@ function autorizarCorreo() {
 
 const APP = {
   nombre: 'ERP Guanipa · Órdenes',
-  version: '1.1.9-beta',
+  version: '1.1.10-beta',
   zona: 'America/Caracas',
   nombreLibro: 'ERP Guanipa - Base de Datos',
   nombreCarpetaRaiz: 'ERP Guanipa - Documentos'
@@ -1905,7 +1905,11 @@ const ESQUEMA = {
   Importaciones: [
     ['archivo_nombre', 't'], ['archivo_id', 't'], ['archivo_url', 't'], ['filas_total', 'n', '0'],
     ['filas_importadas', 'n', '0'], ['duplicadas', 'n', '0'], ['monto_total', 'n'],
-    ['rango_desde', 'f'], ['rango_hasta', 'f']
+    ['rango_desde', 'f'], ['rango_hasta', 'f'], ['filas_revertidas', 'n', '0'], ['reversiones', 'j']
+  ],
+  ReversionesConciliacion: [
+    ['periodo', 't'], ['estado', 't'], ['revision', 't'], ['motivo', 't'],
+    ['respaldo', 'j'], ['resumen', 'j'], ['resultado', 'j']
   ],
   Auditoria: [
     ['fecha_hora', 't'], ['usuario', 't'], ['modulo', 't'], ['accion', 't'], ['registro_id', 't'], ['detalle', 'j']
@@ -2130,6 +2134,7 @@ const db = (() => {
 
   function insertarLote(tabla, objetos, usuario) {
     if (!objetos.length) return [];
+    if (tabla === 'Pagos') exigirSinReversionPendiente();
     marcarCambio(tabla);
     const h = hoja(tabla);
     const datos = leer(tabla);
@@ -2172,6 +2177,7 @@ const db = (() => {
 
   function actualizarLote(tabla, lista, usuario) {
     if (!lista.length) return [];
+    if (tabla === 'Pagos') exigirSinReversionPendiente();
     marcarCambio(tabla);
     const h = hoja(tabla);
     const s = sello(usuario);
@@ -2208,11 +2214,57 @@ const db = (() => {
     return copia;
   }
 
+  /** Consulta una tabla opcional sin crearla en la base activa. */
+  function leerExistente(tabla) {
+    if (memo[tabla]) return memo[tabla];
+    if (libro(tabla).getSheetByName(tabla)) return leer(tabla);
+    memo[tabla] = [];
+    return memo[tabla];
+  }
+
+  /** Lee la copia archivada sin tocar su estructura ni el entorno activo. */
+  function leerRespaldo(tabla, id) {
+    const h = SpreadsheetApp.openById(id).getSheetByName(tabla);
+    if (!h) throw new ErrorApp('No se encontró la tabla en el respaldo de la reversión.', 'ESTADO');
+    const filas = h.getDataRange().getValues();
+    const encabezado = filas.shift().map((v) => String(v).trim());
+    const defs = tipos(tabla);
+    if (!encabezado.includes('id')) throw new ErrorApp('El respaldo de la reversión no es válido.', 'ESTADO');
+    return filas.map((fila) => {
+      const obj = {};
+      encabezado.forEach((col, c) => { if (col) obj[col] = leerCelda(fila[c], defs[col]); });
+      return obj;
+    }).filter((o) => o.id);
+  }
+
+  /** Elimina únicamente los registros indicados, en grupos de filas descendentes. */
+  function eliminarPagosLote(ids) {
+    if (!profundidadBloqueo) throw new ErrorApp('La reversión requiere bloqueo de escritura.', 'ESTADO');
+    if (!ids.length) return;
+    olvidar('Pagos');
+    const buscados = new Set(ids);
+    const filas = leer('Pagos').filter((p) => buscados.has(p.id)).map((p) => p._fila).sort((a, b) => b - a);
+    const h = hoja('Pagos');
+    marcarCambio('Pagos');
+    try {
+      for (let i = 0; i < filas.length;) {
+        const ultima = filas[i];
+        let primera = ultima;
+        while (++i < filas.length && filas[i] === primera - 1) primera = filas[i];
+        h.deleteRows(primera, ultima - primera + 1);
+      }
+    } finally {
+      olvidar('Pagos');
+      marcarCambio('Pagos');
+    }
+  }
+
   function conBloqueo(fn) {
     const bloqueo = LockService.getScriptLock();
     if (profundidadBloqueo === 0 && !bloqueo.tryLock(30000)) {
       throw new ErrorApp('El sistema está ocupado procesando otra operación. Intente de nuevo en unos segundos.', 'OCUPADO');
     }
+    if (profundidadBloqueo === 0) olvidar('ReversionesConciliacion');
     profundidadBloqueo++;
     try {
       return fn();
@@ -2240,7 +2292,7 @@ const db = (() => {
   return {
     leer, porId, buscar, primero, insertar, insertarLote, actualizar, actualizarLote,
     limpiar, conBloqueo, olvidar, prepararTablas, idLibro, usarLibro, usarEntorno, olvidarEntorno,
-    entorno: entornoActivo, libroDeTabla: libro, version, marcarCambio
+    entorno: entornoActivo, libroDeTabla: libro, version, marcarCambio, leerExistente, leerRespaldo, eliminarPagosLote
   };
 })();
 
@@ -2746,6 +2798,8 @@ function rutasApi() {
     'conciliacion.analizar': { fn: conciliacionAnalizar, permiso: 'pagos.importar' },
     'conciliacion.confirmar': { fn: conciliacionConfirmar, permiso: 'pagos.importar', escritura: true },
     'conciliacion.historial': { fn: conciliacionHistorial, permiso: 'detalle.ver', cache: true },
+    'conciliacion.previsualizarReversion': { fn: conciliacionPrevisualizarReversion, permiso: 'admin' },
+    'conciliacion.revertirMes': { fn: conciliacionRevertirMes, permiso: 'admin', escritura: true, reintentoPropio: true },
     'conciliacion.ejemplo': { fn: conciliacionEjemplo, permiso: 'pagos.importar' },
 
     'op.calcular': { fn: opCalcular, permiso: 'detalle.ver' },
@@ -3997,6 +4051,7 @@ function normalizarEntradaPago(datos, esAdmin) {
 function pagosGuardar(datos, usuario) {
   const puedeCorregir = tienePermiso(usuario, 'pagos.corregir');
   return db.conBloqueo(() => {
+    exigirSinReversionPendiente();
     db.olvidar('Pagos');
     const actual = db.porId('Pagos', datos.id);
     if (!actual) throw new ErrorApp('No se encontró el pago.', 'NO_ENCONTRADO');
@@ -4033,6 +4088,7 @@ function pagosCrear(datos, usuario) {
   if (!entrada.fecha) throw new ErrorApp('Indique la fecha del pago.', 'VALIDACION');
   if (!(entrada.monto > 0)) throw new ErrorApp('Indique el monto pagado.', 'VALIDACION');
   return db.conBloqueo(() => {
+    exigirSinReversionPendiente();
     let numero = tienePermiso(usuario, 'pagos.numero') ? Number(datos.numero) || 0 : 0;
     if (numero) {
       if (db.primero('Pagos', (p) => Number(p.numero) === numero)) throw new ErrorApp(`El número ${numero} ya está asignado a otro pago.`, 'DUPLICADO');
@@ -4399,6 +4455,8 @@ function conciliacionConfirmar(datos, usuario) {
   const categorias = (config.obtener('categorias') || []).map((c) => c.nombre);
 
   return db.conBloqueo(() => {
+    exigirSinReversionPendiente();
+    db.olvidar('Pagos');
     const contexto = contextoImportacion();
     const validos = [];
     const omitidos = [];
@@ -4813,6 +4871,7 @@ function nombreArchivoSeguro(texto) {
 }
 
 function generarPdfOP(pago, usuario) {
+  exigirSinReversionPendiente();
   verificarAnticiposGuardadosOP(pago);
   const faltan = faltantesPago(pago);
   if (faltan.length) throw new ErrorApp(`Complete los datos del pago antes de generar la orden: ${faltan.join(', ')}.`, 'INCOMPLETO', faltan);
@@ -5264,6 +5323,7 @@ function ocGuardar(datos, usuario) {
   const soloAlta = !tienePermiso(usuario, 'oc.editar');
   if (soloAlta && datos.pago_id) throw new ErrorApp('Solo quien puede editar pagos puede vincular un pago existente.', 'SIN_PERMISO');
   return db.conBloqueo(() => {
+    if (datos.pago_id) exigirSinReversionPendiente();
     const actual = datos.id ? db.porId('OrdenesCompra', datos.id) : null;
     if (datos.id && !actual) throw new ErrorApp('No se encontró la orden.', 'NO_ENCONTRADO');
     if (actual && actual.estado === ESTADO_ANULADA) throw new ErrorApp('La orden está anulada.', 'ESTADO');
@@ -6319,6 +6379,7 @@ function adminMigrar(datos, usuario) {
       simulacion: datos.simular === true
     };
     if (datos.simular === true) return resumen;
+    exigirSinReversionPendiente();
 
     aplicarTasasExternas(tasasNuevas, 'MIGRACION', usuario.email);
     rellenarHuecosTasas(hoyISO(), usuario.email);
@@ -7067,5 +7128,177 @@ function descontarAnticiposOP(calculo, anticipos, montoPagado) {
     total_deducciones: redondear2((calculo.total_retenciones || 0) + centimos / 100),
     monto_empresa: saldo,
     diferencia: redondear2(montoPagado - saldo)
+  });
+}
+
+
+/* ===================== 28_ReversionConciliacion.gs ===================== */
+/**
+ * Reversión de conciliaciones por período, exclusiva de Superadmin.
+ * Conserva el respaldo, las constancias de importación y los documentos emitidos.
+ * © 2026 Soluciones AFFINITY. Todos los derechos reservados.
+ */
+
+function periodoReversionConciliacion(datos) {
+  const anio = Number(datos.anio);
+  const mes = Number(datos.mes);
+  if (!Number.isInteger(anio) || anio < 1900 || anio > 9999 || !Number.isInteger(mes) || mes < 1 || mes > 12) {
+    throw new ErrorApp('Seleccione un año y mes válidos.', 'VALIDACION');
+  }
+  return { anio, mes, periodo: `${anio}-${String(mes).padStart(2, '0')}` };
+}
+
+function reversionPendienteConciliacion() {
+  return db.leerExistente('ReversionesConciliacion').find((r) => r.estado === 'PENDIENTE') || null;
+}
+
+function exigirSinReversionPendiente() {
+  const pendiente = reversionPendienteConciliacion();
+  if (pendiente) throw new ErrorApp(`Finalice la reversión de ${pendiente.periodo} antes de modificar pagos o importar nuevamente.`, 'ESTADO');
+}
+
+function pagosImportadosDelPeriodo(pagos, periodo) {
+  return pagos.filter((p) => p.origen === 'CONCILIACION' && String(p.fecha).startsWith(periodo + '-'));
+}
+
+function estadoReversionConciliacion(datos) {
+  const periodo = periodoReversionConciliacion(datos);
+  db.olvidar('Pagos');
+  db.olvidar('Config');
+  config.invalidar();
+  const pagos = db.leer('Pagos');
+  const pendiente = reversionPendienteConciliacion();
+  const continuar = pendiente && pendiente.periodo === periodo.periodo ? pendiente : null;
+  const originales = continuar
+    ? pagosImportadosDelPeriodo(db.leerRespaldo('Pagos', continuar.respaldo.archivo), periodo.periodo)
+    : pagosImportadosDelPeriodo(pagos, periodo.periodo);
+  const ids = new Set(originales.map((p) => p.id));
+  const actuales = pagos.filter((p) => ids.has(p.id));
+  const restantes = pagos.filter((p) => !ids.has(p.id));
+  const numerosOriginales = originales.map((p) => Number(p.numero)).filter((n) => Number.isSafeInteger(n) && n > 0);
+  const minimo = numerosOriginales.length ? Math.min(...numerosOriginales) : 0;
+  const maximo = numerosOriginales.length ? Math.max(...numerosOriginales) : 0;
+  const correlativoActual = Number(config.obtener('correlativos')?.op) || 1;
+  const maximoRestante = restantes.reduce((max, p) => Math.max(max, Number(p.numero) || 0), 0);
+  const siguiente = originales.length ? Math.max(maximoRestante + 1, minimo || 1) : correlativoActual;
+  const bloqueos = [];
+  if (pendiente && !continuar) bloqueos.push(`Hay una reversión pendiente de ${pendiente.periodo}. Finalícela primero.`);
+  const referencias = restantes.filter((p) => anticiposGuardadosOP(p).some((a) => ids.has(a.id)));
+  if (referencias.length) bloqueos.push(`OP que conservan anticipos del período: ${referencias.map((p) => p.numero || p.id).join(', ')}.`);
+  const respaldados = new Map(originales.map((p) => [p.id, JSON.stringify(db.limpiar(p))]));
+  if (continuar && actuales.some((p) => JSON.stringify(db.limpiar(p)) !== respaldados.get(p.id))) {
+    bloqueos.push('Hay registros pendientes que cambiaron desde el respaldo. Revise esos pagos antes de continuar.');
+  }
+  const numeroPosterior = minimo && maximoRestante >= minimo;
+  const aviso = numeroPosterior
+    ? 'Hay órdenes conservadas con números posteriores al inicio del período. Se respetan esos correlativos. Utilice la columna Nº de la conciliación para reimportar números libres anteriores.'
+    : siguiente !== correlativoActual ? `El próximo correlativo OP cambiará de ${correlativoActual} a ${siguiente}.` : '';
+  const revision = hashTexto(JSON.stringify({
+    entorno: db.entorno(), libro: db.idLibro(), periodo: periodo.periodo, pendiente: continuar ? continuar.id : '',
+    originales: originales.map((p) => p.id).sort(), actuales: actuales.map(db.limpiar),
+    correlativoActual, siguiente, bloqueos
+  }));
+  return {
+    originales, actuales, continuar,
+    previa: {
+      ...periodo, entorno: db.entorno(), revision, confirmacion: 'REVERTIR ' + periodo.periodo,
+      cantidad: originales.length, restantes: actuales.length, pendiente: Boolean(continuar),
+      monto_total: redondear2(originales.reduce((suma, p) => suma + (Number(p.monto) || 0), 0)),
+      emitidas: originales.filter((p) => p.op_generada === true).length,
+      borradores: originales.filter(esBorradorOP).length,
+      importaciones: new Set(originales.map((p) => p.importacion_id).filter(Boolean)).size,
+      numero_minimo: minimo, numero_maximo: maximo, proximo_correlativo: siguiente,
+      aviso_correlativo: aviso, bloqueos, respaldo: continuar ? continuar.respaldo : null
+    }
+  };
+}
+
+function conciliacionPrevisualizarReversion(datos) {
+  return db.conBloqueo(() => estadoReversionConciliacion(datos).previa);
+}
+
+function registrarReversionEnImportaciones(operacion, originales, usuario) {
+  const grupos = {};
+  originales.forEach((p) => {
+    if (!p.importacion_id) return;
+    const grupo = grupos[p.importacion_id] || { filas: 0, monto: 0 };
+    grupo.filas++;
+    grupo.monto = redondear2(grupo.monto + (Number(p.monto) || 0));
+    grupos[p.importacion_id] = grupo;
+  });
+  db.olvidar('Importaciones');
+  const cambios = [];
+  Object.keys(grupos).forEach((id) => {
+    const original = db.porId('Importaciones', id);
+    if (!original) return;
+    const reversiones = original.reversiones || [];
+    if (reversiones.some((r) => r.operacion === operacion.id)) return;
+    cambios.push({ id, cambios: {
+      filas_revertidas: (Number(original.filas_revertidas) || 0) + grupos[id].filas,
+      reversiones: reversiones.concat([{
+        operacion: operacion.id, periodo: operacion.periodo, ...grupos[id],
+        cuando: ahoraISO(), usuario: usuario.email
+      }])
+    } });
+  });
+  db.actualizarLote('Importaciones', cambios, usuario.email);
+}
+
+function conciliacionRevertirMes(datos, usuario) {
+  const { periodo } = periodoReversionConciliacion(datos);
+  if (datos.confirmacion !== 'REVERTIR ' + periodo) throw new ErrorApp('Escriba la confirmación exacta del período.', 'VALIDACION');
+  const motivo = textoSeguro(datos.motivo, 500);
+  if (motivo.length < 5) throw new ErrorApp('Explique el motivo de la reversión.', 'VALIDACION');
+  return db.conBloqueo(() => {
+    db.olvidar('ReversionesConciliacion');
+    const repetida = db.leerExistente('ReversionesConciliacion').find((r) =>
+      r.periodo === periodo && r.revision === datos.revision && r.estado === 'COMPLETADA');
+    if (repetida) return repetida.resultado;
+    const estado = estadoReversionConciliacion(datos);
+    const previa = estado.previa;
+    if (previa.bloqueos.length) throw new ErrorApp(previa.bloqueos.join('\n'), 'ESTADO');
+    if (!previa.cantidad) throw new ErrorApp('No hay conciliaciones importadas en ese período.', 'VALIDACION');
+    if (!datos.revision || datos.revision !== previa.revision) throw new ErrorApp('El estado del período cambió. Vuelva a previsualizar la reversión.', 'ESTADO');
+
+    let operacion = estado.continuar;
+    if (!operacion) {
+      const carpeta = carpetaDocumentos('RESPALDOS', hoyISO());
+      const nombre = `Antes_reversion_${db.entorno()}_${periodo}_${formatearFecha(new Date(), 'yyyy-MM-dd_HHmmss')}`;
+      SpreadsheetApp.flush();
+      const copia = DriveApp.getFileById(db.idLibro()).makeCopy(nombre, carpeta);
+      const respaldo = { archivo: copia.getId(), url: copia.getUrl() };
+      const respaldoPagos = pagosImportadosDelPeriodo(db.leerRespaldo('Pagos', respaldo.archivo), periodo);
+      if (hashTexto(JSON.stringify(respaldoPagos.map(db.limpiar))) !== hashTexto(JSON.stringify(estado.originales.map(db.limpiar)))) {
+        throw new ErrorApp('El respaldo no coincide con los pagos seleccionados. No se inició la reversión.', 'ESTADO');
+      }
+      operacion = db.insertar('ReversionesConciliacion', {
+        periodo, estado: 'PENDIENTE', revision: datos.revision, motivo, respaldo,
+        resumen: { cantidad: previa.cantidad, monto_total: previa.monto_total, emitidas: previa.emitidas }
+      }, usuario.email);
+      auditar(usuario, 'CONCILIACION', 'INICIAR_REVERSIÓN', operacion.id, { periodo, motivo, respaldo, ...operacion.resumen });
+    } else {
+      db.actualizar('ReversionesConciliacion', operacion.id, { revision: datos.revision, motivo }, usuario.email);
+    }
+
+    // El diario permanece pendiente si una operación posterior falla. Se reanuda con los IDs del mismo respaldo.
+    db.eliminarPagosLote(estado.actuales.map((p) => p.id));
+    const originalesIds = new Set(estado.originales.map((p) => p.id));
+    if (db.leer('Pagos').some((p) => originalesIds.has(p.id))) {
+      throw new ErrorApp('La reversión quedó pendiente. Previsualice otra vez para completarla.', 'ESTADO');
+    }
+    registrarReversionEnImportaciones(operacion, estado.originales, usuario);
+    config.invalidar();
+    db.olvidar('Config');
+    config.guardar('correlativos', Object.assign({}, config.obtener('correlativos'), { op: previa.proximo_correlativo }), usuario.email);
+    const resultado = {
+      periodo, revertidos: previa.cantidad, monto_total: previa.monto_total,
+      proximo_correlativo: previa.proximo_correlativo, respaldo: operacion.respaldo, operacion: operacion.id
+    };
+    db.olvidar('Auditoria');
+    if (!db.primero('Auditoria', (a) => a.accion === 'REVERTIR_MES' && a.registro_id === operacion.id)) {
+      auditar(usuario, 'CONCILIACION', 'REVERTIR_MES', operacion.id, { ...resultado, motivo, emitidas: previa.emitidas });
+    }
+    db.actualizar('ReversionesConciliacion', operacion.id, { estado: 'COMPLETADA', resultado }, usuario.email);
+    return resultado;
   });
 }

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   Sistema: ERP Alcaldía de Guanipa · Módulo de Órdenes (Pago, Compra y Servicio)
-  Versión: 1.1.9-beta
+  Versión: 1.1.10-beta
   © 2026 Soluciones AFFINITY. Todos los derechos reservados.
 -->
 <html lang="es">
@@ -1162,6 +1162,7 @@ const Sesion = (() => {
 
 /* ---------- Aplicación ---------- */
 const NOVEDADES_ORDENES = new Map([
+  ['1.1.10-beta', ['Superadmin puede revertir las conciliaciones de un mes desde Importar conciliación, previa revisión y respaldo de los datos.']],
   ['1.1.9-beta', ['Anexe anticipos sin abrir Excepción manual ni indicar un motivo.']],
   ['1.1.8-beta', [
     'La OP final permite anexar varios anticipos del mismo proveedor por correlativo y descontarlos del saldo.',
@@ -2497,6 +2498,7 @@ const Importar = (() => {
     const pendiente = borrador.leer(CLAVE_BORRADOR);
     cont.innerHTML = `
       <div class="flex flex-wrap items-center gap-2 mb-3"><h1 class="titulo-pagina mr-auto">Importar conciliación bancaria</h1>
+        ${App.puede('admin') ? `<button type="button" class="btn btn-peligro" id="btn-revertir-mes">${ico('undo')} Revertir mes</button>` : ''}
         <a class="btn" href="#/pagos">${ico('arrow-left')} Volver a pagos</a></div>
       ${App.enPruebas() ? `<div class="alerta alerta-aviso mb-3 flex flex-wrap items-center gap-2"><span class="mr-auto">${ico('flask-conical', 'inline w-4 h-4')} Entorno de pruebas: puede practicar con una conciliación ficticia del mes actual (5 débitos, 1 crédito que se ignora).</span>
         <button class="btn btn-chico" id="btn-ejemplo">Cargar ejemplo</button></div>` : ''}
@@ -2526,6 +2528,7 @@ const Importar = (() => {
       <div id="paso2" class="mt-4"></div>
       <div class="tarjeta mt-6"><div class="p-4 pb-2 font-semibold">Importaciones recientes</div><div id="historial" class="tabla-env"><div class="suave p-4">Cargando…</div></div></div>`;
 
+    $('#btn-revertir-mes', cont)?.addEventListener('click', abrirReversionMes);
     $$('.pestana', cont).forEach((t) => t.addEventListener('click', () => {
       $$('.pestana', cont).forEach((x) => x.setAttribute('aria-selected', String(x === t)));
       $$('[data-panel]', cont).forEach((p) => { p.hidden = p.dataset.panel !== t.dataset.t; });
@@ -2563,12 +2566,118 @@ const Importar = (() => {
     cargarHistorial();
   }
 
+  function abrirReversionMes() {
+    const hoy = fmt.hoy().split('-');
+    const m = ui.modal({
+      titulo: 'Revertir conciliaciones de un mes',
+      cuerpo: `<p class="mb-3">Retira de Pagos las conciliaciones importadas cuya fecha bancaria corresponde al mes seleccionado, incluidas las reimportaciones. El sistema crea un respaldo de la base de datos antes de proceder.</p>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="etiqueta" for="reversion-anio">Año</label><input class="campo" type="number" id="reversion-anio" min="2000" max="2100" step="1" value="${esc(hoy[0])}"></div>
+          <div><label class="etiqueta" for="reversion-mes">Mes</label><select class="campo" id="reversion-mes">${ui.opciones(MESES.map((texto, i) => ({ valor: i + 1, texto })), Number(hoy[1]))}</select></div>
+        </div>
+        <button type="button" class="btn mt-3" id="reversion-previsualizar">${ico('scan-search')} Revisar movimientos</button>
+        <div id="reversion-resumen" class="mt-3" aria-live="polite"></div>
+        <div id="reversion-confirmar" class="mt-3 space-y-2" hidden>
+          <label class="etiqueta" for="reversion-motivo">Motivo (obligatorio)</label><textarea class="campo" id="reversion-motivo" maxlength="500" rows="2"></textarea>
+          <label class="etiqueta" for="reversion-texto">Escriba exactamente <strong id="reversion-patron"></strong> para confirmar.</label>
+          <input class="campo" id="reversion-texto" autocomplete="off" spellcheck="false">
+        </div>`,
+      pie: '<button type="button" class="btn" data-cerrar>Cancelar</button><button type="button" class="btn btn-peligro" id="reversion-ejecutar" disabled>Revertir mes</button>'
+    });
+    const anio = $('#reversion-anio', m.el);
+    const mes = $('#reversion-mes', m.el);
+    const consultar = $('#reversion-previsualizar', m.el);
+    const ejecutar = $('#reversion-ejecutar', m.el);
+    const resumen = $('#reversion-resumen', m.el);
+    const confirmar = $('#reversion-confirmar', m.el);
+    const motivo = $('#reversion-motivo', m.el);
+    const texto = $('#reversion-texto', m.el);
+    let vista = null;
+    let ocupado = false;
+    const validar = () => {
+      ejecutar.disabled = ocupado || !vista?.cantidad || !!vista.bloqueos.length ||
+        motivo.value.trim().length < 5 || texto.value !== vista.confirmacion;
+    };
+    const reiniciar = () => {
+      vista = null;
+      resumen.innerHTML = '';
+      confirmar.hidden = true;
+      texto.value = '';
+      motivo.value = '';
+      validar();
+    };
+    const bloquear = (valor) => {
+      ocupado = valor;
+      [anio, mes, consultar, motivo, texto].forEach((campo) => { campo.disabled = valor; });
+      validar();
+    };
+    [anio, mes].forEach((campo) => campo.addEventListener('change', reiniciar));
+    [motivo, texto].forEach((campo) => campo.addEventListener('input', validar));
+    consultar.addEventListener('click', async () => {
+      if (ocupado) return;
+      if (!anio.checkValidity() || !anio.value) { anio.focus(); return; }
+      reiniciar();
+      bloquear(true);
+      resumen.textContent = 'Consultando el período…';
+      try {
+        const r = await api('conciliacion.previsualizarReversion', { anio: Number(anio.value), mes: Number(mes.value) });
+        if (!m.el.isConnected) return;
+        vista = r;
+        resumen.innerHTML = `<div class="tarjeta p-3 space-y-2">
+          <strong>${esc(r.periodo)} · ${esc(r.entorno)}</strong>
+          <div>${esc(r.cantidad)} movimiento(s) · <strong>${fmt.bs(r.monto_total)}</strong></div>
+          <div class="suave text-sm">${esc(r.importaciones)} importación(es) afectada(s) · ${esc(r.emitidas)} OP emitida(s) · ${esc(r.borradores)} borrador(es)</div>
+          ${r.pendiente ? `<p class="alerta alerta-aviso">Hay una reversión pendiente de completar. Quedan ${esc(r.restantes)} movimiento(s) por retirar. Puede completar la operación con el mismo respaldo.</p>` : ''}
+          ${r.cantidad ? `<div class="suave text-sm">Números de OP afectados: ${esc(r.numero_minimo)} a ${esc(r.numero_maximo)}. Próximo correlativo: <strong>${esc(r.proximo_correlativo)}</strong>.</div>` : '<p>No hay conciliaciones importadas para este período.</p>'}
+          ${r.emitidas ? '<p class="alerta alerta-aviso">Las OP emitidas de estas conciliaciones dejarán de figurar en Pagos. Los PDF existentes se conservan en Drive.</p>' : ''}
+          ${r.aviso_correlativo ? `<p class="alerta alerta-aviso">${esc(r.aviso_correlativo)}</p>` : ''}
+          ${r.bloqueos.map((b) => `<p class="alerta alerta-peligro">${esc(b)}</p>`).join('')}
+        </div>`;
+        confirmar.hidden = !r.cantidad || !!r.bloqueos.length;
+        if (!confirmar.hidden) $('#reversion-patron', m.el).textContent = r.confirmacion;
+      } catch (e) {
+        resumen.textContent = e.message;
+        ui.error(e);
+      } finally { bloquear(false); }
+    });
+    ejecutar.addEventListener('click', async () => {
+      validar();
+      if (ejecutar.disabled) return;
+      const { anio, mes, revision } = vista;
+      const datos = { anio, mes, revision, confirmacion: texto.value, motivo: motivo.value.trim() };
+      bloquear(true);
+      ui.ocupado(ejecutar, true);
+      try {
+        const r = await api('conciliacion.revertirMes', datos, { escritura: true });
+        const pendiente = borrador.leer(CLAVE_BORRADOR);
+        if (pendiente?.movimientos?.some((mov) => String(mov.fecha).startsWith(r.periodo))) borrador.borrar(CLAVE_BORRADOR);
+        m.cerrar();
+        if (location.hash.startsWith('#/importar')) App.navegar();
+        ui.modal({
+          titulo: 'Conciliaciones revertidas',
+          cuerpo: `<p>Se retiraron <strong>${esc(r.revertidos)}</strong> movimiento(s) de ${esc(r.periodo)}, por ${fmt.bs(r.monto_total)}.</p>
+            <p class="mt-2">Próximo número de OP: <strong>${esc(r.proximo_correlativo)}</strong>.</p>
+            ${r.respaldo?.url ? `<p class="mt-2"><a href="${esc(r.respaldo.url)}" target="_blank" rel="noopener">Abrir respaldo de la base de datos</a></p>` : ''}
+            <p class="mt-3">Vuelva a analizar e importar el archivo de conciliación completo del período y revise el número de movimientos y el total antes de confirmarlo.</p>`,
+          pie: '<button type="button" class="btn btn-prim" data-cerrar>Cerrar</button>'
+        });
+      } catch (e) {
+        ui.error(e);
+        reiniciar();
+        resumen.textContent = 'Vuelva a revisar los movimientos antes de intentar otra reversión.';
+      } finally {
+        ui.ocupado(ejecutar, false);
+        bloquear(false);
+      }
+    });
+  }
+
   async function cargarHistorial() {
     try {
       const h = await api('conciliacion.historial', {}, { silencioso: true });
       $('#historial').innerHTML = h.length ? `<table class="tabla"><thead><tr><th>Fecha</th><th>Archivo</th><th>Período</th><th class="num">Importados</th><th class="num">Monto</th><th>Por</th></tr></thead><tbody>
         ${h.map((i) => `<tr><td>${fmt.fechaHora(i.creado_en)}</td><td>${i.archivo_url ? `<a href="${esc(i.archivo_url)}" target="_blank" rel="noopener">${esc(i.archivo_nombre)}</a>` : esc(i.archivo_nombre)}</td>
-          <td>${fmt.fecha(i.rango_desde)} – ${fmt.fecha(i.rango_hasta)}</td><td class="num">${i.filas_importadas}</td><td class="num">${fmt.bs(i.monto_total)}</td><td class="text-xs">${esc(i.creado_por)}</td></tr>`).join('')}</tbody></table>`
+          <td>${fmt.fecha(i.rango_desde)} – ${fmt.fecha(i.rango_hasta)}</td><td class="num">${i.filas_importadas}${i.filas_revertidas ? `<div class="suave text-xs">${esc(i.filas_revertidas)} revertido(s)</div>` : ''}</td><td class="num">${fmt.bs(i.monto_total)}</td><td class="text-xs">${esc(i.creado_por)}</td></tr>`).join('')}</tbody></table>`
         : '<div class="suave p-4">Aún no hay importaciones.</div>';
     } catch (e) { $('#historial').innerHTML = `<div class="alerta alerta-peligro m-3">${esc(e.message)}</div>`; }
   }
